@@ -1,0 +1,432 @@
+'use client';
+
+import { useState, useEffect, useRef } from 'react';
+import {
+  MagnifyingGlass, List, X, FilmSlate,
+  User, SignOut, BookmarkSimple, Television, CaretDown,
+  Star, ArrowRight,
+} from '@phosphor-icons/react';
+import Link from 'next/link';
+import { usePathname, useRouter } from 'next/navigation';
+import { useAuth } from '@/hooks/useAuth';
+import { useFilmSearch } from '@/hooks/useFilms';
+
+// Helper highlight matching text in title
+function highlightMatch(text, query) {
+  if (!query || !text) return text;
+  const lowerText = text.toLowerCase();
+  const lowerQuery = query.toLowerCase();
+  const idx = lowerText.indexOf(lowerQuery);
+  if (idx === -1) return text;
+  return (
+    <>
+      {text.slice(0, idx)}
+      <span className="text-rose-400 font-bold bg-rose-500/10 px-0.5 rounded">
+        {text.slice(idx, idx + query.length)}
+      </span>
+      {text.slice(idx + query.length)}
+    </>
+  );
+}
+
+// ── Navigation links ──────────────────────────────────────────────────────────
+const NAV_LINKS = [
+  { href: '/',       label: 'Beranda',   icon: null           },
+  { href: '/films',  label: 'Film',      icon: FilmSlate      },
+  { href: '/series', label: 'Serial TV', icon: Television     },
+];
+
+export default function Navbar() {
+  const router   = useRouter();
+  const pathname = usePathname();
+  const { isAuthenticated, logout } = useAuth();
+
+  const [isSearchOpen,   setIsSearchOpen]   = useState(false);
+  const [isMobileOpen,   setIsMobileOpen]   = useState(false);
+  const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
+  const [searchQuery,    setSearchQuery]    = useState('');
+  const [scrolled,       setScrolled]       = useState(false);
+  const searchContainerRef = useRef(null);
+
+  const { films: searchResults, loading: searchLoading } = useFilmSearch(searchQuery);
+
+  // Top predicted title from search results
+  const topMatch = searchResults && searchResults.length > 0 ? searchResults[0] : null;
+  let predictedTitle = '';
+  let ghostText = '';
+
+  if (topMatch && searchQuery.trim().length >= 2) {
+    const lowerTitle = topMatch.title.toLowerCase();
+    const lowerQuery = searchQuery.toLowerCase();
+    if (lowerTitle.startsWith(lowerQuery)) {
+      predictedTitle = topMatch.title;
+      ghostText = topMatch.title.slice(searchQuery.length);
+    } else {
+      predictedTitle = topMatch.title;
+    }
+  }
+
+  // Suggestion chips: distinct predicted titles
+  const predictionChips = Array.from(
+    new Set(
+      (searchResults || [])
+        .map((f) => f.title)
+        .filter((t) => t && t.toLowerCase() !== searchQuery.trim().toLowerCase())
+        .slice(0, 4)
+    )
+  );
+
+  const handleApplyPrediction = (title) => {
+    setSearchQuery(title);
+    router.push(`/search?q=${encodeURIComponent(title)}`);
+    setIsSearchOpen(false);
+  };
+
+  const handleKeyDown = (e) => {
+    if ((e.key === 'Tab' || e.key === 'ArrowRight') && predictedTitle) {
+      e.preventDefault();
+      setSearchQuery(predictedTitle);
+    } else if (e.key === 'Escape') {
+      setIsSearchOpen(false);
+    }
+  };
+
+  // Close search dropdown on outside click
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (searchContainerRef.current && !searchContainerRef.current.contains(e.target)) {
+        setIsSearchOpen(false);
+      }
+    };
+    if (isSearchOpen) {
+      document.addEventListener('mousedown', handleClickOutside);
+    }
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [isSearchOpen]);
+
+  /* scroll-aware: transparan di atas, hitam pekat setelah scroll */
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 60);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    onScroll();
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  /* tutup mobile menu saat navigasi */
+  useEffect(() => { setIsMobileOpen(false); }, [pathname]);
+
+  const handleLogout = () => { logout(); setIsUserMenuOpen(false); router.push('/'); };
+
+  const handleSearchSubmit = (e) => {
+    e.preventDefault();
+    if (!searchQuery.trim()) return;
+    router.push(`/search?q=${encodeURIComponent(searchQuery)}`);
+    setIsSearchOpen(false);
+    setSearchQuery('');
+  };
+
+  const isActive = (href) =>
+    href === '/' ? pathname === '/' : pathname.startsWith(href);
+
+  return (
+    <>
+      {/* ── Main Navbar ──────────────────────────────────────────────────── */}
+      <nav
+        className={`fixed top-0 inset-x-0 z-50 transition-all duration-300 ${
+          scrolled
+            ? 'bg-[#07080b]/90 backdrop-blur-xl border-b border-white/[0.08] shadow-2xl shadow-black/80'
+            : 'bg-gradient-to-b from-[#07080b]/90 via-[#07080b]/40 to-transparent'
+        }`}
+      >
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+
+          {/* MARU Logo - Simple & Bold */}
+          <Link
+            href="/"
+            className="group select-none flex-shrink-0"
+            aria-label="MARU - Beranda"
+          >
+            <span className="font-cinematic text-2xl sm:text-3xl font-black tracking-[0.12em] text-transparent bg-clip-text bg-gradient-to-r from-rose-500 via-rose-400 to-amber-400 group-hover:from-rose-400 group-hover:to-amber-300 transition-all duration-300 drop-shadow-[0_2px_8px_rgba(244,63,94,0.4)]">
+              MARU
+            </span>
+          </Link>
+
+          {/* Desktop Nav Links */}
+          <div className="hidden md:flex items-center gap-1.5 p-1 rounded-full bg-white/[0.04] border border-white/[0.06] backdrop-blur-md">
+            {NAV_LINKS.map(({ href, label, icon: Icon }) => {
+              const active = isActive(href);
+              return (
+                <Link
+                  key={href}
+                  href={href}
+                  className={`flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-semibold tracking-wide transition-all duration-200 ${
+                    active
+                      ? 'bg-rose-600 text-white shadow-md shadow-rose-600/40'
+                      : 'text-slate-300 hover:text-white hover:bg-white/[0.06]'
+                  }`}
+                >
+                  {Icon && <Icon weight={active ? 'fill' : 'regular'} className="w-3.5 h-3.5" aria-hidden="true" />}
+                  {label}
+                </Link>
+              );
+            })}
+          </div>
+
+          {/* Right side */}
+          <div className="ml-auto flex items-center gap-2">
+
+            {/* Search icon / inline input with predictive autocomplete */}
+            {isSearchOpen ? (
+              <div ref={searchContainerRef} className="relative flex items-center">
+                <form onSubmit={handleSearchSubmit} className="flex items-center gap-1.5 sm:gap-2">
+                  <div className="relative flex items-center">
+                    <MagnifyingGlass weight="bold" className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-rose-400 pointer-events-none z-10" aria-hidden="true" />
+                    
+                    {/* Ghost text overlay for real-time predictive word completion */}
+                    {ghostText && (
+                      <div
+                        aria-hidden="true"
+                        className="absolute inset-0 pl-9 pr-9 py-2 pointer-events-none flex items-center text-sm font-normal overflow-hidden whitespace-pre select-none z-0"
+                      >
+                        <span className="opacity-0">{searchQuery}</span>
+                        <span className="text-slate-500/70 font-medium">{ghostText}</span>
+                      </div>
+                    )}
+
+                    <input
+                      autoFocus
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      onKeyDown={handleKeyDown}
+                      placeholder="Cari film, serial (mis: ince)..."
+                      className="w-56 sm:w-80 md:w-96 pl-9 pr-8 py-2 bg-zinc-900/95 border border-white/[0.15] rounded-full text-sm text-white placeholder-slate-500 focus:outline-none focus:border-rose-500/80 focus:ring-1 focus:ring-rose-500/50 shadow-lg shadow-black/60 transition-all duration-200 relative z-10 bg-transparent"
+                    />
+
+                    {/* Clear button */}
+                    {searchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setSearchQuery('')}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white p-0.5 z-20"
+                        aria-label="Hapus teks"
+                      >
+                        <X weight="bold" className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => { setIsSearchOpen(false); setSearchQuery(''); }}
+                    className="p-2 text-slate-400 hover:text-white transition-colors rounded-full hover:bg-white/[0.06]"
+                    aria-label="Tutup pencarian"
+                  >
+                    <X weight="bold" className="w-4 h-4" />
+                  </button>
+                </form>
+
+                {/* Dropdown with Predictive Autocomplete & Live Results */}
+                {searchQuery.trim().length >= 2 && (
+                  <div className="absolute top-full mt-2 right-0 w-[calc(100vw-32px)] sm:w-[420px] max-w-[460px] bg-[#0c0d12]/98 border border-white/[0.12] rounded-2xl overflow-hidden shadow-2xl shadow-black/90 backdrop-blur-xl z-50 animate-in fade-in slide-in-from-top-2 duration-150">
+                    
+                    {/* Header: Prediksi kata pencarian selanjutnya */}
+                    {predictedTitle && (
+                      <div className="p-2.5 bg-gradient-to-r from-rose-950/40 via-zinc-900/60 to-transparent border-b border-white/[0.08]">
+                        <div className="flex items-center justify-between px-2 mb-1">
+                          <span className="text-[11px] font-bold text-rose-400 uppercase tracking-wider">
+                            Prediksi Selanjutnya
+                          </span>
+                          <span className="text-[10px] text-slate-300 bg-white/[0.08] px-2 py-0.5 rounded-full border border-white/[0.06]">
+                            Tekan Tab ⇥
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleApplyPrediction(predictedTitle)}
+                          className="w-full text-left px-3 py-2 rounded-xl bg-white/[0.04] hover:bg-rose-600/20 border border-white/[0.06] hover:border-rose-500/40 flex items-center justify-between group transition-all"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <MagnifyingGlass weight="bold" className="w-4 h-4 text-rose-400 flex-shrink-0" />
+                            <span className="text-white text-sm font-semibold truncate">
+                              {predictedTitle}
+                            </span>
+                          </div>
+                          <span className="text-[11px] text-rose-400 group-hover:translate-x-0.5 transition-transform flex items-center gap-1 flex-shrink-0 font-medium">
+                            Tampilkan <ArrowRight className="w-3 h-3" />
+                          </span>
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Saran kata kunci lain */}
+                    {predictionChips.length > 1 && (
+                      <div className="px-3 py-2 flex flex-wrap items-center gap-1.5 border-b border-white/[0.06] bg-black/40">
+                        <span className="text-[10px] uppercase font-bold text-slate-500 mr-1">Saran:</span>
+                        {predictionChips.map((chipTitle) => (
+                          <button
+                            key={chipTitle}
+                            type="button"
+                            onClick={() => handleApplyPrediction(chipTitle)}
+                            className="px-2.5 py-1 rounded-full bg-white/[0.05] hover:bg-rose-500/20 hover:border-rose-500/40 border border-white/[0.08] text-xs text-slate-300 hover:text-white transition-all flex items-center gap-1"
+                          >
+                            <span>{chipTitle}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* List Hasil Film Prediksi */}
+                    <div className="max-h-72 overflow-y-auto divide-y divide-white/[0.04]">
+                      {searchLoading ? (
+                        <div className="p-6 text-center text-slate-400 text-sm flex items-center justify-center gap-2">
+                          <div className="w-4 h-4 border-2 border-rose-500 border-t-transparent rounded-full animate-spin" />
+                          Mencari prediksi film...
+                        </div>
+                      ) : searchResults.length > 0 ? (
+                        searchResults.slice(0, 6).map((f) => (
+                          <Link
+                            key={f.slug}
+                            href={`/film/${f.slug}`}
+                            onClick={() => { setIsSearchOpen(false); setSearchQuery(''); }}
+                            className="flex items-center gap-3 px-3.5 py-2.5 hover:bg-white/[0.07] transition-colors group"
+                          >
+                            <div className="w-9 h-12 rounded-lg bg-zinc-800 overflow-hidden flex-shrink-0 border border-white/[0.08] relative aspect-[2/3]">
+                              {f.poster_url && (
+                                /* eslint-disable-next-line @next/next/no-img-element */
+                                <img src={f.poster_url} alt={f.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200" />
+                              )}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <p className="text-white text-sm font-medium truncate group-hover:text-rose-400 transition-colors">
+                                {highlightMatch(f.title, searchQuery)}
+                              </p>
+                              <div className="flex items-center gap-2 mt-0.5 text-xs text-slate-400">
+                                {f.vote_average > 0 && (
+                                  <span className="flex items-center gap-0.5 text-amber-400 font-bold">
+                                    <Star weight="fill" className="w-3 h-3 text-amber-400" />
+                                    {Number(f.vote_average).toFixed(1)}
+                                  </span>
+                                )}
+                                {f.release_year > 0 && <span>{f.release_year}</span>}
+                                <span className="text-[10px] uppercase font-bold tracking-wider px-1.5 py-0.2 rounded bg-white/[0.08] text-slate-300">
+                                  Film
+                                </span>
+                              </div>
+                            </div>
+                          </Link>
+                        ))
+                      ) : (
+                        <div className="p-6 text-center text-slate-400 text-sm">
+                          Tidak ada film dengan kata kunci &ldquo;{searchQuery}&rdquo;
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Footer: Lihat semua hasil */}
+                    {searchResults.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleSearchSubmit}
+                        className="w-full py-2.5 px-4 bg-zinc-900/90 hover:bg-zinc-800/90 border-t border-white/[0.08] text-center text-xs font-semibold text-rose-400 hover:text-rose-300 transition-colors flex items-center justify-center gap-1.5"
+                      >
+                        <span>Lihat semua {searchResults.length} hasil untuk &ldquo;{searchQuery}&rdquo;</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <button
+                onClick={() => setIsSearchOpen(true)}
+                className="p-2 text-slate-300 hover:text-white transition-colors duration-150"
+                aria-label="Buka pencarian"
+              >
+                <MagnifyingGlass weight="bold" className="w-5 h-5" />
+              </button>
+            )}
+
+            {/* User menu / Akun */}
+            {isAuthenticated ? (
+              <div className="relative">
+                <button
+                  onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
+                  className="flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-slate-300 hover:text-white transition-colors duration-150"
+                  aria-label="Menu akun"
+                >
+                  <User weight="bold" className="w-4 h-4" />
+                  <span className="hidden sm:inline">Akun</span>
+                  <CaretDown weight="bold" className="w-3 h-3" />
+                </button>
+                {isUserMenuOpen && (
+                  <div className="absolute right-0 top-full mt-1 w-44 bg-zinc-900 border border-white/[0.1] rounded-lg overflow-hidden shadow-2xl z-50">
+                    <Link
+                      href="/watchlist"
+                      onClick={() => setIsUserMenuOpen(false)}
+                      className="flex items-center gap-2.5 px-4 py-3 text-sm text-slate-300 hover:bg-white/[0.06] hover:text-white transition-colors"
+                    >
+                      <BookmarkSimple weight="bold" className="w-4 h-4" />
+                      Daftar Tonton
+                    </Link>
+                    <hr className="border-white/[0.08]" />
+                    <button
+                      onClick={handleLogout}
+                      className="w-full flex items-center gap-2.5 px-4 py-3 text-sm text-slate-300 hover:bg-white/[0.06] hover:text-white transition-colors text-left"
+                    >
+                      <SignOut weight="bold" className="w-4 h-4" />
+                      Keluar
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <Link
+                href="/login"
+                className="flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-slate-300 hover:text-white transition-colors duration-150"
+              >
+                <User weight="bold" className="w-4 h-4" />
+                <span className="hidden sm:inline">Akun</span>
+              </Link>
+            )}
+
+            {/* Mobile hamburger */}
+            <button
+              onClick={() => setIsMobileOpen(!isMobileOpen)}
+              className="md:hidden p-2 text-slate-300 hover:text-white transition-colors"
+              aria-label={isMobileOpen ? 'Tutup menu' : 'Buka menu'}
+            >
+              {isMobileOpen ? <X weight="bold" className="w-5 h-5" /> : <List weight="bold" className="w-5 h-5" />}
+            </button>
+          </div>
+        </div>
+
+        {/* Mobile menu */}
+        {isMobileOpen && (
+          <div className="md:hidden bg-[#0d0d0d] border-t border-white/[0.06] px-4 py-3 space-y-1">
+            {NAV_LINKS.map(({ href, label, icon: Icon }) => {
+              const active = isActive(href);
+              return (
+                <Link
+                  key={href}
+                  href={href}
+                  className={`flex items-center gap-2 px-3 py-2.5 rounded text-sm font-medium transition-colors ${
+                    active ? 'text-white bg-white/[0.08]' : 'text-slate-300 hover:text-white hover:bg-white/[0.05]'
+                  }`}
+                >
+                  {Icon && <Icon weight={active ? 'fill' : 'regular'} className="w-4 h-4" />}
+                  {label}
+                </Link>
+              );
+            })}
+          </div>
+        )}
+      </nav>
+
+      {/* Overlay to close user menu */}
+      {isUserMenuOpen && (
+        <div className="fixed inset-0 z-40" onClick={() => setIsUserMenuOpen(false)} aria-hidden="true" />
+      )}
+    </>
+  );
+}

@@ -1,0 +1,9 @@
+.git
+.github
+node_modules
+.next
+tmp
+scratch
+*.log
+.env
+.env.local

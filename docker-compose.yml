@@ -1,0 +1,65 @@
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: maru-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-rootpassword}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-film_db}
+      MYSQL_USER: ${MYSQL_USER:-maru}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-marupassword}
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./migrations/000001_init_schema.up.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${MYSQL_ROOT_PASSWORD:-rootpassword}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - maru-network
+
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: maru-backend
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      ADDR: ":8080"
+      MYSQL_DSN: "${MYSQL_USER:-maru}:${MYSQL_PASSWORD:-marupassword}@tcp(mysql:3306)/${MYSQL_DATABASE:-film_db}?parseTime=true&charset=utf8mb4"
+      JWT_SECRET: "${JWT_SECRET:-maru-production-jwt-secret-key-change-in-prod}"
+      ADMIN_KEY: "${ADMIN_KEY:-maru-admin-secret-key}"
+      ALLOWED_ORIGINS: "${ALLOWED_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - maru-network
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: maru-frontend
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      NEXT_PUBLIC_API_URL: "http://backend:8080"
+    depends_on:
+      - backend
+    networks:
+      - maru-network
+
+volumes:
+  mysql_data:
+    driver: local
+
+networks:
+  maru-network:
+    driver: bridge

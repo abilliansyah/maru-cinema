@@ -1,0 +1,130 @@
+package handler
+
+import (
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/abilliansyah/film-api/internal/domain"
+	"github.com/abilliansyah/film-api/internal/service"
+)
+
+// SeriesPlaybackResolver resolves direct stream URL for a series episode.
+type SeriesPlaybackResolver interface {
+	ResolveEpisodeStream(seriesSlug string, seasonNum, episodeNum int, episodeID string) (domain.PlaybackInfo, error)
+}
+
+// SeriesHandler serves TV series endpoints.
+type SeriesHandler struct {
+	series   *service.SeriesService
+	resolver SeriesPlaybackResolver
+}
+
+// NewSeriesHandler constructs a SeriesHandler.
+func NewSeriesHandler(series *service.SeriesService, resolver SeriesPlaybackResolver) *SeriesHandler {
+	return &SeriesHandler{series: series, resolver: resolver}
+}
+
+// Routes registers the series endpoints on r.
+func (h *SeriesHandler) Routes(r chi.Router) {
+	r.Get("/series", h.list)
+	r.Get("/series/{slug}", h.get)
+	r.Get("/series/{slug}/seasons/{season}", h.seasonEpisodes)
+	r.Get("/series/{slug}/seasons/{season}/episodes/{episode}/playback", h.playback)
+}
+
+func (h *SeriesHandler) seasonEpisodes(w http.ResponseWriter, r *http.Request) {
+	slug := chi.URLParam(r, "slug")
+	seasonNum := atoiDefault(chi.URLParam(r, "season"), 1)
+	eps, err := h.series.SeasonEpisodes(r.Context(), slug, seasonNum)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, eps)
+}
+
+func (h *SeriesHandler) list(w http.ResponseWriter, r *http.Request) {
+	limit := atoiDefault(r.URL.Query().Get("limit"), 24)
+	page := atoiDefault(r.URL.Query().Get("page"), 1)
+	offset := atoiDefault(r.URL.Query().Get("offset"), -1)
+	if offset < 0 {
+		if page < 1 {
+			page = 1
+		}
+		offset = (page - 1) * limit
+	}
+
+	year := atoiDefault(r.URL.Query().Get("year"), 0)
+	yearFrom := atoiDefault(r.URL.Query().Get("year_from"), year)
+	yearTo := atoiDefault(r.URL.Query().Get("year_to"), year)
+
+	filter := service.SeriesFilter{
+		GenreSlug: r.URL.Query().Get("genre"),
+		Query:     r.URL.Query().Get("q"),
+		YearFrom:  yearFrom,
+		YearTo:    yearTo,
+		Limit:     limit,
+		Offset:    offset,
+	}
+
+	total, err := h.series.Count(r.Context(), filter)
+	if err == nil {
+		w.Header().Set("X-Total-Count", strconv.Itoa(total))
+	}
+
+	list, err := h.series.List(r.Context(), filter)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not list series")
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+func (h *SeriesHandler) get(w http.ResponseWriter, r *http.Request) {
+	slug := chi.URLParam(r, "slug")
+	ser, err := h.series.BySlug(r.Context(), slug)
+	if errors.Is(err, domain.ErrSeriesNotFound) {
+		writeError(w, http.StatusNotFound, "series not found")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not load series")
+		return
+	}
+	writeJSON(w, http.StatusOK, ser)
+}
+
+func (h *SeriesHandler) playback(w http.ResponseWriter, r *http.Request) {
+	slug := chi.URLParam(r, "slug")
+	seasonNum := atoiDefault(chi.URLParam(r, "season"), 1)
+	episodeNum := atoiDefault(chi.URLParam(r, "episode"), 1)
+
+	ep, err := h.series.Episode(r.Context(), slug, seasonNum, episodeNum)
+	var epID string
+	if err == nil {
+		epID = ep.IDLIXEpisodeID
+	}
+
+	if h.resolver == nil {
+		writeError(w, http.StatusNotImplemented, "playback resolver not configured")
+		return
+	}
+
+	info, err := h.resolver.ResolveEpisodeStream(slug, seasonNum, episodeNum, epID)
+	if err != nil {
+		msg := err.Error()
+		if strings.Contains(msg, "not found") || strings.Contains(msg, "tidak ditemukan") {
+			writeError(w, http.StatusNotFound, msg)
+			return
+		}
+		writeError(w, http.StatusBadGateway, msg)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, info)
+}
+

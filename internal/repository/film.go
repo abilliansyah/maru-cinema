@@ -1,0 +1,248 @@
+package repository
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/abilliansyah/film-api/internal/domain"
+	"github.com/abilliansyah/film-api/internal/service"
+)
+
+// FilmStore is a MySQL-backed service.FilmRepository.
+type FilmStore struct {
+	db *sql.DB
+}
+
+// NewFilmStore constructs a FilmStore.
+func NewFilmStore(db *sql.DB) *FilmStore {
+	return &FilmStore{db: db}
+}
+
+// Compile-time proof the adapter satisfies the port it implements.
+var _ service.FilmRepository = (*FilmStore)(nil)
+
+// BySlug returns the film with the given slug, with its genres loaded.
+func (s *FilmStore) BySlug(ctx context.Context, slug string) (domain.Film, error) {
+	const query = `
+		SELECT id, slug, title, synopsis, poster_url, trailer_url, stream_url, release_year, runtime_min, COALESCE(vote_average, 7.5), licensed, published_at
+		FROM films
+		WHERE slug = ?`
+
+	row := s.db.QueryRowContext(ctx, query, slug)
+	film, err := scanFilm(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.Film{}, domain.ErrFilmNotFound
+	}
+	if err != nil {
+		return domain.Film{}, fmt.Errorf("loading film by slug %q: %w", slug, err)
+	}
+	genres, err := s.genresFor(ctx, film.ID)
+	if err != nil {
+		return domain.Film{}, err
+	}
+	film.Genres = genres
+	return film, nil
+}
+
+// ByID returns the film with the given id.
+func (s *FilmStore) ByID(ctx context.Context, id int64) (domain.Film, error) {
+	const query = `
+		SELECT id, slug, title, synopsis, poster_url, trailer_url, stream_url, release_year, runtime_min, COALESCE(vote_average, 7.5), licensed, published_at
+		FROM films
+		WHERE id = ?`
+
+	row := s.db.QueryRowContext(ctx, query, id)
+	film, err := scanFilm(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.Film{}, domain.ErrFilmNotFound
+	}
+	if err != nil {
+		return domain.Film{}, fmt.Errorf("loading film by id %d: %w", id, err)
+	}
+	genres, err := s.genresFor(ctx, film.ID)
+	if err != nil {
+		return domain.Film{}, err
+	}
+	film.Genres = genres
+	return film, nil
+}
+
+func buildFilmFilterClauses(filter service.FilmFilter) (joins string, where string, args []any) {
+	var wheres []string
+	if filter.GenreSlug != "" {
+		joins = `
+		JOIN film_genres fg ON fg.film_id = f.id
+		JOIN genres g ON g.id = fg.genre_id`
+		wheres = append(wheres, "g.slug = ?")
+		args = append(args, filter.GenreSlug)
+	}
+
+	if filter.YearFrom > 0 {
+		wheres = append(wheres, "f.release_year >= ?")
+		args = append(args, filter.YearFrom)
+	}
+	if filter.YearTo > 0 {
+		wheres = append(wheres, "f.release_year <= ?")
+		args = append(args, filter.YearTo)
+	}
+
+	if len(wheres) > 0 {
+		where = " WHERE " + strings.Join(wheres, " AND ")
+	}
+	return joins, where, args
+}
+
+// List returns published films matching the filter.
+func (s *FilmStore) List(ctx context.Context, filter service.FilmFilter) ([]domain.Film, error) {
+	joins, where, args := buildFilmFilterClauses(filter)
+	query := `
+		SELECT f.id, f.slug, f.title, f.synopsis, f.poster_url, f.trailer_url, f.stream_url, f.release_year, f.runtime_min, COALESCE(f.vote_average, 7.5), f.licensed, f.published_at
+		FROM films f` + joins + where + ` ORDER BY f.release_year DESC, f.published_at DESC LIMIT ? OFFSET ?`
+
+	args = append(args, clampLimit(filter.Limit), max(filter.Offset, 0))
+
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("listing films: %w", err)
+	}
+	defer rows.Close()
+
+	return collectFilms(rows)
+}
+
+// Count returns the total number of published films matching the filter.
+func (s *FilmStore) Count(ctx context.Context, filter service.FilmFilter) (int, error) {
+	joins, where, args := buildFilmFilterClauses(filter)
+	query := "SELECT COUNT(DISTINCT f.id) FROM films f" + joins + where
+
+	var count int
+	if err := s.db.QueryRowContext(ctx, query, args...).Scan(&count); err != nil {
+		return 0, fmt.Errorf("counting films: %w", err)
+	}
+	return count, nil
+}
+
+// Search returns films whose title or synopsis matches the query with prefix and relevance ranking.
+func (s *FilmStore) Search(ctx context.Context, query string, limit int) ([]domain.Film, error) {
+	trimmed := strings.TrimSpace(query)
+	if trimmed == "" {
+		return nil, nil
+	}
+
+	exact := trimmed
+	prefix := trimmed + "%"
+	wordPrefix := "% " + trimmed + "%"
+	contains := "%" + trimmed + "%"
+
+	const stmt = `
+		SELECT id, slug, title, synopsis, poster_url, trailer_url, stream_url, release_year, runtime_min, COALESCE(vote_average, 7.5), licensed, published_at
+		FROM films
+		WHERE title LIKE ? OR title LIKE ? OR title LIKE ? OR synopsis LIKE ?
+		ORDER BY 
+			CASE 
+				WHEN LOWER(title) = LOWER(?) THEN 1
+				WHEN LOWER(title) LIKE LOWER(?) THEN 2
+				WHEN LOWER(title) LIKE LOWER(?) THEN 3
+				WHEN LOWER(title) LIKE LOWER(?) THEN 4
+				ELSE 5
+			END ASC,
+			COALESCE(vote_average, 7.5) DESC,
+			release_year DESC,
+			published_at DESC
+		LIMIT ?`
+
+	rows, err := s.db.QueryContext(ctx, stmt,
+		prefix, wordPrefix, contains, contains,
+		exact, prefix, wordPrefix, contains,
+		clampLimit(limit),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("searching films: %w", err)
+	}
+	defer rows.Close()
+
+	return collectFilms(rows)
+}
+
+func (s *FilmStore) genresFor(ctx context.Context, filmID int64) ([]domain.Genre, error) {
+	const query = `
+		SELECT g.id, g.slug, g.name
+		FROM genres g
+		JOIN film_genres fg ON fg.genre_id = g.id
+		WHERE fg.film_id = ?
+		ORDER BY g.name`
+
+	rows, err := s.db.QueryContext(ctx, query, filmID)
+	if err != nil {
+		return nil, fmt.Errorf("loading genres for film %d: %w", filmID, err)
+	}
+	defer rows.Close()
+
+	var genres []domain.Genre
+	for rows.Next() {
+		var g domain.Genre
+		if err := rows.Scan(&g.ID, &g.Slug, &g.Name); err != nil {
+			return nil, fmt.Errorf("scanning genre: %w", err)
+		}
+		genres = append(genres, g)
+	}
+	return genres, rows.Err()
+}
+
+type filmScanner interface {
+	Scan(dest ...any) error
+}
+
+func applyFilmNulls(f *domain.Film, voteAvg sql.NullFloat64, publishedAt sql.NullTime) {
+	if voteAvg.Valid {
+		f.VoteAverage = voteAvg.Float64
+	} else {
+		f.VoteAverage = 7.5
+	}
+	if publishedAt.Valid {
+		f.PublishedAt = publishedAt.Time
+	}
+}
+
+func scanFilmRow(scanner filmScanner) (domain.Film, error) {
+	var (
+		f           domain.Film
+		voteAvg     sql.NullFloat64
+		publishedAt sql.NullTime
+	)
+	err := scanner.Scan(
+		&f.ID, &f.Slug, &f.Title, &f.Synopsis, &f.PosterURL, &f.TrailerURL, &f.StreamURL,
+		&f.ReleaseYear, &f.RuntimeMin, &voteAvg, &f.Licensed, &publishedAt,
+	)
+	if err != nil {
+		return domain.Film{}, err
+	}
+	applyFilmNulls(&f, voteAvg, publishedAt)
+	return f, nil
+}
+
+func scanFilm(row *sql.Row) (domain.Film, error) {
+	return scanFilmRow(row)
+}
+
+func collectFilms(rows *sql.Rows) ([]domain.Film, error) {
+	var films []domain.Film
+	for rows.Next() {
+		f, err := scanFilmRow(rows)
+		if err != nil {
+			return nil, fmt.Errorf("scanning film: %w", err)
+		}
+		films = append(films, f)
+	}
+	return films, rows.Err()
+}
+
+func clampLimit(limit int) int {
+	if limit <= 0 || limit > 200 {
+		return 20
+	}
+	return limit
+}

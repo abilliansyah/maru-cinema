@@ -1,0 +1,105 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --color-primary: #E11D48;
+    --color-on-primary: #FFFFFF;
+    --color-secondary: #FB7185;
+    --color-on-secondary: #0F172A;
+    --color-accent: #2563EB;
+    --color-on-accent: #FFFFFF;
+    --color-background: #FFF1F2;
+    --color-foreground: #881337;
+    --color-card: #FFFFFF;
+    --color-card-foreground: #881337;
+    --color-muted: #F0ECF2;
+    --color-muted-foreground: #475569;
+    --color-border: #FECDD3;
+    --color-destructive: #DC2626;
+    --color-on-destructive: #FFFFFF;
+    --color-ring: #E11D48;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-black text-slate-100;
+  }
+}
+
+@layer utilities {
+  /* Smooth scroll behavior */
+  .scroll-smooth {
+    scroll-behavior: smooth;
+  }
+
+  /* Hide scrollbar */
+  .scrollbar-hide {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+  .scrollbar-hide::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* Support for reduced motion */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+/* Custom animations */
+@keyframes fadeInUp {
+  from {
+    opacity: 0;
+    transform: translateY(30px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes pulse-slow {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.5;
+  }
+}
+
+.animate-pulse-slow {
+  animation: pulse-slow 4s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+/* Subtitle / WebVTT Cue Styling (IDLIX Cinema Style) */
+::cue {
+  background-color: rgba(0, 0, 0, 0.58);
+  color: #ffffff;
+  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-size: 1.35rem;
+  font-weight: 500;
+  line-height: 1.35;
+  padding: 0.15em 0.45em;
+  border-radius: 3px;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+  white-space: pre-line;
+}
+
+@media (min-width: 768px) {
+  ::cue {
+    font-size: 1.7rem;
+  }
+}
+

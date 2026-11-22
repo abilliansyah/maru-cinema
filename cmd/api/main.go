@@ -1,0 +1,188 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"net/url"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
+
+	"golang.org/x/crypto/bcrypt"
+
+	"github.com/abilliansyah/film-api/internal/auth"
+	"github.com/abilliansyah/film-api/internal/config"
+	"github.com/abilliansyah/film-api/internal/domain"
+	"github.com/abilliansyah/film-api/internal/handler"
+	"github.com/abilliansyah/film-api/internal/idlix"
+	"github.com/abilliansyah/film-api/internal/repository"
+	"github.com/abilliansyah/film-api/internal/router"
+	"github.com/abilliansyah/film-api/internal/service"
+)
+
+func main() {
+	if err := run(); err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	// 1. Load config
+	cfg, err := config.Load()
+	if err != nil {
+		return fmt.Errorf("loading config: %w", err)
+	}
+
+	// 2. Open database
+	db, err := repository.OpenMySQL(cfg.MySQLDSN)
+	if err != nil {
+		return fmt.Errorf("opening database: %w", err)
+	}
+	defer db.Close()
+	log.Println("Connected to MySQL")
+
+	// 3. Build IDLIX & Mirror infrastructure adapters
+	mirrorMgr := idlix.NewMirrorManager(nil)
+	defer mirrorMgr.Close()
+
+	idlixResolver := idlix.NewResolver(mirrorMgr)
+	signer := newProductionSigner(idlixResolver)
+	epResolver := newSeriesEpisodeResolver(idlixResolver)
+	seriesFetcher := idlix.NewSeriesFetcher(mirrorMgr)
+
+	// 4. Build repository adapters
+	users := repository.NewUserStore(db)
+	films := repository.NewFilmStore(db)
+	seriesRepo := repository.NewSeriesStore(db)
+	watchlists := repository.NewWatchlistStore(db)
+
+	hasher := auth.NewBcryptHasher(bcrypt.DefaultCost)
+	tokens := auth.NewJWTIssuer(cfg.JWTSecret, 24*time.Hour)
+	clock := &realClock{}
+
+	// 5. Build application services
+	authSvc := service.NewAuthService(users, hasher, tokens, clock)
+	catalogSvc := service.NewCatalogService(films)
+	seriesSvc := service.NewSeriesService(seriesRepo, seriesFetcher)
+	playbackSvc := service.NewPlaybackService(films, signer)
+	watchlistSvc := service.NewWatchlistService(watchlists, films, clock)
+
+	// 6. Build HTTP handlers
+	authHandler := handler.NewAuthHandler(authSvc)
+	catalogHandler := handler.NewCatalogHandler(catalogSvc)
+	seriesHandler := handler.NewSeriesHandler(seriesSvc, epResolver)
+	playbackHandler := handler.NewPlaybackHandler(playbackSvc)
+	watchlistHandler := handler.NewWatchlistHandler(watchlistSvc)
+	adminHandler := handler.NewAdminHandler(idlixResolver, mirrorMgr)
+
+	// 7. Wire routes
+	handlerHTTP := router.New(router.Deps{
+		Catalog:        catalogHandler,
+		Series:         seriesHandler,
+		Auth:           authHandler,
+		Watchlist:      watchlistHandler,
+		Playback:       playbackHandler,
+		Admin:          adminHandler,
+		AdminKey:       cfg.AdminKey,
+		DB:             db,
+		Tokens:         tokens,
+		AllowedOrigins: cfg.AllowedOrigins,
+	})
+
+	// 8. Start server with graceful shutdown
+	srv := &http.Server{
+		Addr:         cfg.Addr,
+		Handler:      handlerHTTP,
+		ReadTimeout:  15 * time.Second,
+		WriteTimeout: 30 * time.Second,
+		IdleTimeout:  60 * time.Second,
+	}
+
+	serverErr := make(chan error, 1)
+	go func() {
+		log.Printf("Server listening on %s", cfg.Addr)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			serverErr <- err
+		}
+	}()
+
+	shutdownCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	select {
+	case err := <-serverErr:
+		return fmt.Errorf("server error: %w", err)
+	case <-shutdownCtx.Done():
+		log.Println("Shutdown signal received, shutting down gracefully...")
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := srv.Shutdown(ctx); err != nil {
+			return fmt.Errorf("graceful shutdown failed: %w", err)
+		}
+		log.Println("Server exited cleanly")
+		return nil
+	}
+}
+
+// seriesEpisodeResolver implements handler.SeriesPlaybackResolver using idlix.Resolver.
+type seriesEpisodeResolver struct {
+	resolver *idlix.Resolver
+}
+
+func newSeriesEpisodeResolver(r *idlix.Resolver) *seriesEpisodeResolver {
+	return &seriesEpisodeResolver{resolver: r}
+}
+
+func (s *seriesEpisodeResolver) ResolveEpisodeStream(seriesSlug string, seasonNum, episodeNum int, episodeID string) (domain.PlaybackInfo, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	return s.resolver.ResolveIDLIXEpisodeStream(ctx, seriesSlug, seasonNum, episodeNum, episodeID)
+}
+
+// realClock implements service.Clock using time.Now.
+type realClock struct{}
+
+func (realClock) Now() time.Time { return time.Now() }
+
+// productionSigner implements service.PlaybackSigner for IDLIX and direct media streams.
+type productionSigner struct {
+	resolver *idlix.Resolver
+}
+
+func newProductionSigner(r *idlix.Resolver) *productionSigner {
+	return &productionSigner{resolver: r}
+}
+
+func (s *productionSigner) Sign(ctx context.Context, film domain.Film, ttl time.Duration) (domain.PlaybackInfo, error) {
+	streamURL := film.StreamURL
+
+	// 1. If the film is IDLIX content (contains "idlix" or "api/watch"), resolve genuine direct HLS master playlist
+	if strings.Contains(streamURL, "idlix") || strings.Contains(streamURL, "api/watch") {
+		targetSlug := film.Slug
+		if u, err := url.Parse(streamURL); err == nil {
+			if qSlug := u.Query().Get("slug"); qSlug != "" {
+				targetSlug = qSlug
+			}
+		}
+		playbackInfo, err := s.resolver.ResolveIDLIXStream(ctx, targetSlug)
+		if err == nil && playbackInfo.URL != "" {
+			return playbackInfo, nil
+		}
+		log.Printf("[Signer] IDLIX Pentos stream resolution failed for %s (%s): %v", film.Slug, targetSlug, err)
+		return domain.PlaybackInfo{}, fmt.Errorf("video stream not ready or upstream server busy: %w", err)
+	}
+
+	// 2. Direct valid stream URL (not ad XML or gambling redirects)
+	if streamURL != "" && !strings.Contains(streamURL, "api/watch/session/media") && !strings.Contains(streamURL, "asia9sports") {
+		return domain.PlaybackInfo{URL: streamURL}, nil
+	}
+
+	// No valid stream URL -> return explicit error (never fallback to trailers)
+	return domain.PlaybackInfo{}, fmt.Errorf("stream URL is not available for this film")
+}

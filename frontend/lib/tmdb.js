@@ -1,0 +1,216 @@
+/**
+ * TMDB API Client with Auto-Rotation & Failover
+ * Supports multiple API key pools. If a key hits rate limiting (429)
+ * or expiration (401), automatically rotates to the next backup key without downtime.
+ */
+
+const TMDB_BASE_URL = 'https://api.themoviedb.org/3';
+export const TMDB_IMAGE_BASE_URL = 'https://image.tmdb.org/t/p';
+
+class TMDBKeyManager {
+  constructor() {
+    this.keys = this._initKeys();
+    this.currentIndex = 0;
+  }
+
+  _initKeys() {
+    let rawKeys = [];
+    if (process.env.TMDB_API_KEYS) {
+      rawKeys = process.env.TMDB_API_KEYS.split(',').map((k) => k.trim()).filter(Boolean);
+    } else if (process.env.TMDB_API_KEY) {
+      rawKeys = [process.env.TMDB_API_KEY.trim()];
+    }
+
+    const uniqueKeys = Array.from(new Set(rawKeys));
+
+    if (uniqueKeys.length === 0) {
+      console.warn('[TMDB Auto-Rotation] No TMDB API keys configured. Set TMDB_API_KEYS in your environment.');
+    }
+
+    return uniqueKeys.map((key) => ({
+      key,
+      status: 'active', // 'active' | 'rate_limited' | 'invalid'
+      rateLimitedUntil: 0,
+      successCount: 0,
+      errorCount: 0,
+      lastUsed: 0,
+    }));
+  }
+
+  // Get active key that is not currently rate-limited
+  getActiveKey() {
+    const total = this.keys.length;
+    if (total === 0) {
+      throw new Error('No TMDB API keys configured. Please set TMDB_API_KEYS in your environment.');
+    }
+
+    const now = Date.now();
+
+    for (let i = 0; i < total; i++) {
+      const idx = (this.currentIndex + i) % total;
+      const entry = this.keys[idx];
+
+      // Reset rate-limited status if cooldown period has passed
+      if (entry.status === 'rate_limited' && now > entry.rateLimitedUntil) {
+        entry.status = 'active';
+        entry.rateLimitedUntil = 0;
+      }
+
+      if (entry.status === 'active') {
+        this.currentIndex = idx;
+        entry.lastUsed = now;
+        return entry.key;
+      }
+    }
+
+    // If all keys are rate-limited, fall back to the first key
+    console.warn('[TMDB Auto-Rotation] All TMDB keys are currently rate-limited, using fallback key.');
+    return this.keys[0].key;
+  }
+
+  // Mark problematic key and rotate to next key
+  reportFailure(failedKey, statusCode) {
+    if (this.keys.length === 0) return;
+    const entry = this.keys.find((k) => k.key === failedKey);
+    if (!entry) return;
+
+    entry.errorCount++;
+    if (statusCode === 429) {
+      // 5-minute cooldown for rate limits
+      entry.status = 'rate_limited';
+      entry.rateLimitedUntil = Date.now() + 5 * 60 * 1000;
+      console.warn(`[TMDB Auto-Rotation] Key ...${failedKey.slice(-4)} hit HTTP 429 (Rate Limit). Rotating to backup key...`);
+    } else if (statusCode === 401) {
+      // Key expired or invalid
+      entry.status = 'invalid';
+      console.warn(`[TMDB Auto-Rotation] Key ...${failedKey.slice(-4)} is invalid (HTTP 401). Deactivating key.`);
+    }
+
+    // Advance index to next key
+    this.currentIndex = (this.currentIndex + 1) % this.keys.length;
+  }
+
+  reportSuccess(key) {
+    const entry = this.keys.find((k) => k.key === key);
+    if (entry) {
+      entry.successCount++;
+    }
+  }
+
+  getStatus() {
+    const activeKey = this.keys[this.currentIndex]?.key;
+    return {
+      activeKeyMasked: activeKey ? `...${activeKey.slice(-4)}` : 'none',
+      totalKeys: this.keys.length,
+      keys: this.keys.map((k, idx) => ({
+        index: idx,
+        keyMasked: `...${k.key.slice(-4)}`,
+        status: k.status,
+        rateLimitedUntil: k.rateLimitedUntil ? new Date(k.rateLimitedUntil).toISOString() : null,
+        successCount: k.successCount,
+        errorCount: k.errorCount,
+        isCurrent: idx === this.currentIndex,
+      })),
+    };
+  }
+}
+
+// Singleton key manager
+const keyManager = new TMDBKeyManager();
+
+/**
+ * Main fetch wrapper with auto-rotation retry
+ */
+export async function fetchTMDB(endpoint, params = {}, options = {}) {
+  const maxAttempts = keyManager.keys.length;
+  if (maxAttempts === 0) {
+    throw new Error('No TMDB API keys configured. Set TMDB_API_KEYS environment variable.');
+  }
+
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const apiKey = keyManager.getActiveKey();
+    const queryParams = new URLSearchParams({
+      api_key: apiKey,
+      ...params,
+    });
+
+    const url = `${TMDB_BASE_URL}${endpoint}?${queryParams.toString()}`;
+
+    try {
+      const res = await fetch(url, options);
+
+      if (res.status === 429 || res.status === 401) {
+        keyManager.reportFailure(apiKey, res.status);
+        continue; // Retry with the next key
+      }
+
+      if (!res.ok) {
+        throw new Error(`TMDB HTTP ${res.status}`);
+      }
+
+      keyManager.reportSuccess(apiKey);
+      return await res.json();
+    } catch (err) {
+      if (attempt === maxAttempts - 1) {
+        throw err;
+      }
+      keyManager.reportFailure(apiKey, 500);
+    }
+  }
+
+  throw new Error('All TMDB API keys failed.');
+}
+
+/**
+ * Discover movies by year & sort criteria
+ */
+export async function getDiscoverMovies({ year, sortBy = 'popularity.desc', page = 1 }) {
+  return fetchTMDB('/discover/movie', {
+    primary_release_year: year,
+    sort_by: sortBy,
+    page,
+  });
+}
+
+/**
+ * Fetch Movie / TV Details
+ */
+export async function getMediaDetail(type, id) {
+  return fetchTMDB(`/${type}/${id}`, { language: 'en-US' }, { next: { revalidate: 86400 } });
+}
+
+/**
+ * Fetch Movie / TV Images (Logos & Backdrops)
+ */
+export async function getMediaImages(type, id) {
+  return fetchTMDB(
+    `/${type}/${id}/images`,
+    { include_image_language: 'en,null,id' },
+    { next: { revalidate: 86400 } }
+  );
+}
+
+/**
+ * Search Movie / TV by title
+ */
+export async function searchMedia({ query, type = 'movie', year }) {
+  const params = {
+    query,
+    include_adult: 'false',
+    language: 'en-US',
+  };
+  if (year && type === 'movie') params.year = year;
+  if (year && type === 'tv') params.first_air_date_year = year;
+
+  return fetchTMDB(`/search/${type}`, params, { next: { revalidate: 86400 } });
+}
+
+/**
+ * Returns health status of the key manager
+ */
+export function getTMDBKeyStatus() {
+  return keyManager.getStatus();
+}
+
+export { TMDBKeyManager };
+

@@ -1,0 +1,94 @@
+// Package router wires HTTP routes to handlers. It is an adapter: it holds routing
+// and middleware composition, no business rules.
+package router
+
+import (
+	"context"
+	"net/http"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	chimiddleware "github.com/go-chi/chi/v5/middleware"
+
+	"github.com/abilliansyah/film-api/internal/handler"
+	"github.com/abilliansyah/film-api/internal/middleware"
+)
+
+// DBPinger verifies database connectivity.
+type DBPinger interface {
+	PingContext(ctx context.Context) error
+}
+
+// Deps are the handlers and cross-cutting dependencies the router composes.
+type Deps struct {
+	Catalog        *handler.CatalogHandler
+	Series         *handler.SeriesHandler
+	Auth           *handler.AuthHandler
+	Watchlist      *handler.WatchlistHandler
+	Playback       *handler.PlaybackHandler
+	Admin          *handler.AdminHandler
+	AdminKey       string
+	DB             DBPinger
+	Tokens         middleware.TokenVerifier
+	AllowedOrigins []string
+}
+
+// New builds the application's HTTP handler: middleware, public routes, and
+// authenticated routes.
+func New(deps Deps) http.Handler {
+	r := chi.NewRouter()
+
+	r.Use(chimiddleware.RequestID)
+	r.Use(chimiddleware.RealIP)
+	r.Use(chimiddleware.Logger)
+	r.Use(chimiddleware.Recoverer)
+	r.Use(middleware.SecurityHeaders)
+	r.Use(cors(deps.AllowedOrigins))
+
+	r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if deps.DB != nil {
+			ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+			defer cancel()
+			if err := deps.DB.PingContext(ctx); err != nil {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				_, _ = w.Write([]byte(`{"status":"degraded","database":"unreachable"}`))
+				return
+			}
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"status":"healthy","database":"connected"}`))
+	})
+
+	// Auth routes with strict rate limiting (15 requests per minute per IP to prevent brute force)
+	r.Group(func(authRouter chi.Router) {
+		authRouter.Use(middleware.RateLimit(15, 1*time.Minute))
+		deps.Auth.Routes(authRouter)
+	})
+
+	// Public catalog routes with generous rate limit (120 requests per minute)
+	r.Group(func(catalogRouter chi.Router) {
+		catalogRouter.Use(middleware.RateLimit(120, 1*time.Minute))
+		deps.Catalog.Routes(catalogRouter)
+		if deps.Series != nil {
+			deps.Series.Routes(catalogRouter)
+		}
+		deps.Playback.Routes(catalogRouter)
+	})
+
+	if deps.Admin != nil {
+		r.Route("/admin", func(admin chi.Router) {
+			if deps.AdminKey != "" {
+				admin.Use(middleware.RequireAdminKey(deps.AdminKey))
+			}
+			deps.Admin.Routes(admin)
+		})
+	}
+
+	r.Group(func(protected chi.Router) {
+		protected.Use(middleware.RequireAuth(deps.Tokens))
+		deps.Watchlist.Routes(protected)
+	})
+
+	return r
+}
