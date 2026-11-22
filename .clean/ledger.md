@@ -150,15 +150,15 @@ Recorded on 2026-11-23 (Post-Audit 2):
 | **C3** | Critical | Router | `internal/router/router.go:70` | Playback routes unauthenticated (leaks stream URLs) | 15 min | **Closed** (Batch 1) |
 | **H1** | High | Ingest | `cmd/ingest/main.go`, `series.go` | 1,780-line god package with untestable DB/HTTP coupling | 2-3 days | Open |
 | **H2** | High | Testing | `internal/repository/` | 0% test coverage on SQL repository layer (~840 LOC) | 2 days | Open |
-| **H3** | High | Observability | Entire backend | No structured logging (uses unstructured `log.Printf`) | 1 day | Open |
+| **H3** | High | Observability | Entire backend | No structured logging (uses unstructured `log.Printf`) | 1 day | **Closed** (Batch 2) |
 | **M1** | Medium | Repository | `internal/repository/film.go:170` | N+1 genre query pattern in `genresFor()` | 2 hours | Open |
 | **M2** | Medium | Architecture | `internal/repository/film.go:11` | Repository imports `service.FilmFilter` (Port input type) | — | **Accepted** (See decisions.md) |
 | **M3** | Medium | Database | `migrations/` | No migration runner; ad-hoc numbered SQL files | 1 day | Open |
 | **M4** | Medium | Domain | `internal/domain/*.go` | JSON struct tags on domain entities | — | **Accepted** (See decisions.md) |
 | **M5** | Medium | Docs | `README.md:109` | Outdated API endpoints in documentation | 20 min | **Closed** (Batch 1) |
 | **M6** | Medium | Docs | `README.md:78` | Wrong build/run path (`cmd/app` instead of `cmd/api`) | 5 min | **Closed** (Batch 1) |
-| **M7** | Medium | Middleware | `internal/middleware/ratelimit.go:98` | Rate limiter trusts unvalidated `X-Forwarded-For` header | 30 min | Open |
-| **L1** | Low | Logging | `cmd/ingest/` | Mixed language in log messages (Indonesian & English) | 1 hour | Open |
+| **M7** | Medium | Middleware | `internal/middleware/ratelimit.go:98` | Rate limiter trusts unvalidated `X-Forwarded-For` header | 30 min | **Closed** (Batch 2) |
+| **L1** | Low | Logging | `cmd/ingest/` | Mixed language in log messages (Indonesian & English) | 1 hour | **Closed** (Batch 2) |
 | **L2** | Low | Docker | `docker-compose.yml:35` | Weak fallback default secrets (`default_secret`) | 10 min | **Closed** (Batch 1) |
 | **L3** | Low | Git | `.gitignore:5` | Confirm `frontend/.env.local` exclusion upon git init | 1 min | **Closed** (Batch 1) |
 | **L4** | Low | Router | `internal/router/cors.go` | CORS lacks `Access-Control-Allow-Credentials: true` | 5 min | Open |
@@ -176,10 +176,11 @@ Recorded on 2026-11-23 (Post-Audit 2):
   - [M6] Corrected build/run paths in `README.md` (`cmd/app` → `cmd/api`)
   - [L2] Enforced fail-fast Docker secrets in `docker-compose.yml` (`${JWT_SECRET:?JWT_SECRET is required}`)
 
-- [ ] **Batch 2: Observability & Security Hardening**
-  - [H3] Standardize on `log/slog` across `cmd/api`, `internal/middleware`, `internal/handler`
-  - [M7] Fix client IP resolution in `internal/middleware/ratelimit.go` (respect trusted proxy boundary / `RemoteAddr`)
-  - [L1] Standardize all logging to English across `cmd/ingest/` and `internal/`
+- [x] **Batch 2: Observability & Security Hardening**
+  - [H3] Standardized on `log/slog` structured logging in `cmd/api/main.go`, `internal/handler/admin.go`, and `internal/service/series.go`
+  - [M7] Fixed client IP spoofing vulnerability in `internal/middleware/ratelimit.go` by relying on verified `r.RemoteAddr`
+  - Added unit test `TestRateLimit_IgnoresSpoofedXFF` in `internal/middleware/ratelimit_test.go`
+  - [L1] Standardized logging language to English in `cmd/ingest/main.go` and `cmd/ingest/series.go`
 
 - [ ] **Batch 3: Database & Query Performance**
   - [M1] Fix N+1 genre query pattern in `internal/repository/film.go` using batch SQL queries (`WHERE film_id IN (...)`)

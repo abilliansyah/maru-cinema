@@ -96,26 +96,12 @@ func RateLimit(maxRequests int, window time.Duration) func(http.Handler) http.Ha
 }
 
 func clientIP(r *http.Request) string {
-	// Respect X-Forwarded-For if set
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		parts := strings.Split(xff, ",")
-		if len(parts) > 0 {
-			ip := strings.TrimSpace(parts[0])
-			if ip != "" {
-				return ip
-			}
-		}
-	}
-
-	// Respect X-Real-IP
-	if xrip := strings.TrimSpace(r.Header.Get("X-Real-IP")); xrip != "" {
-		return xrip
-	}
-
-	// Fallback to RemoteAddr
+	// Rely on RemoteAddr, which is safely populated by net/http and rewritten by
+	// chi's RealIP middleware when running behind a trusted reverse proxy.
+	// This prevents clients from spoofing untrusted X-Forwarded-For headers to bypass rate limits.
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err == nil {
-		return host
+		return strings.TrimSpace(host)
 	}
-	return r.RemoteAddr
+	return strings.TrimSpace(r.RemoteAddr)
 }

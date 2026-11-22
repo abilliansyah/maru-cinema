@@ -3,7 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
-	"log"
+	"log/slog"
 	"strings"
 
 	"github.com/abilliansyah/film-api/internal/domain"
@@ -119,7 +119,7 @@ func (s *SeriesService) fetchAndPersistSeriesSeasons(ctx context.Context, ser do
 
 	overview, trailerURL, seasons, err := s.fetcher.FetchSeasons(ctx, ser.Slug)
 	if err != nil {
-		log.Printf("[SeriesService] Failed to fetch IDLIX seasons for %s: %v", ser.Slug, err)
+		slog.Warn("failed to fetch IDLIX seasons", "slug", ser.Slug, "error", err)
 		return nil
 	}
 
@@ -147,7 +147,7 @@ func (s *SeriesService) fetchAndPersistSeasonEpisodes(ctx context.Context, serie
 
 	episodes, err := s.fetcher.FetchEpisodes(ctx, seriesSlug, seasonNum, seriesID, seasonID)
 	if err != nil {
-		log.Printf("[SeriesService] Failed to fetch season %d episodes for %s: %v", seasonNum, seriesSlug, err)
+		slog.Warn("failed to fetch season episodes", "season", seasonNum, "slug", seriesSlug, "error", err)
 		return nil
 	}
 

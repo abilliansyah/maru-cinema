@@ -2,7 +2,7 @@ package handler
 
 import (
 	"encoding/json"
-	"log"
+	"log/slog"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -52,7 +52,7 @@ func (h *AdminHandler) HandleSetPremiumCookies(w http.ResponseWriter, r *http.Re
 	}
 
 	h.resolver.SetPremiumCookies(req.Cookies)
-	log.Printf("[Admin] Premium cookies updated successfully")
+	slog.Info("premium cookies updated successfully")
 
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"success": true,

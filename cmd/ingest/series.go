@@ -83,7 +83,7 @@ func ingestIDLIXSeries(ctx context.Context, db *sql.DB, startPage, pages, limit,
 		concurrency = 8
 	}
 
-	log.Printf("📺 Memulai Ingestion TV Series IDLIX: Mulai Hal=%d, Target Hal=%d (0=sampai selesai), Target Series=%d (0=unlimited), Workers=%d",
+	log.Printf("📺 Starting IDLIX TV Series Ingestion: Start Page=%d, Target Pages=%d (0=until finished), Target Series=%d (0=unlimited), Workers=%d",
 		startPage, pages, limit, concurrency)
 
 	totalIngested := 0
@@ -98,7 +98,7 @@ func ingestIDLIXSeries(ctx context.Context, db *sql.DB, startPage, pages, limit,
 		}
 
 		browseURL := fmt.Sprintf("%s/api/series?page=%d", baseURL, currentPage)
-		log.Printf("\n📄 [Series Hal %d] Mengambil daftar: %s", currentPage, browseURL)
+		log.Printf("\n📄 [Series Page %d] Fetching series list: %s", currentPage, browseURL)
 
 		var resp *http.Response
 		var reqErr error
@@ -118,18 +118,18 @@ func ingestIDLIXSeries(ctx context.Context, db *sql.DB, startPage, pages, limit,
 			if resp != nil {
 				if resp.StatusCode == http.StatusTooManyRequests {
 					resp.Body.Close()
-					log.Printf("⚠ Halaman %d terkena rate limit (429). Menunggu 12s...", currentPage)
+					log.Printf("⚠ Page %d hit rate limit (429). Waiting 12s...", currentPage)
 					time.Sleep(12 * time.Second)
 					continue
 				}
 				resp.Body.Close()
-				log.Printf("⚠ Halaman %d HTTP %d (percobaan %d/5)", currentPage, resp.StatusCode, attempt)
+				log.Printf("⚠ Page %d HTTP %d (attempt %d/5)", currentPage, resp.StatusCode, attempt)
 			}
 			time.Sleep(3 * time.Second)
 		}
 
 		if resp == nil || resp.StatusCode != http.StatusOK {
-			log.Printf("❌ Gagal memuat series halaman %d: %v", currentPage, reqErr)
+			log.Printf("❌ Failed to load series page %d: %v", currentPage, reqErr)
 			break
 		}
 
@@ -144,7 +144,7 @@ func ingestIDLIXSeries(ctx context.Context, db *sql.DB, startPage, pages, limit,
 		resp.Body.Close()
 
 		if decodeErr != nil || len(browseResult.Data) == 0 {
-			log.Printf("ℹ Selesai: Tidak ada data series lagi di halaman %d.", currentPage)
+			log.Printf("ℹ Finished: No more series data on page %d.", currentPage)
 			break
 		}
 
@@ -183,7 +183,7 @@ func ingestIDLIXSeries(ctx context.Context, db *sql.DB, startPage, pages, limit,
 
 					seriesID, err := upsertSeries(ctx, db, ser, genres)
 					if err != nil {
-						log.Printf("  ✗ Gagal upsert series %s: %v", ser.Title, err)
+						log.Printf("  ✗ Failed to upsert series %s: %v", ser.Title, err)
 						continue
 					}
 
@@ -225,10 +225,10 @@ func ingestIDLIXSeries(ctx context.Context, db *sql.DB, startPage, pages, limit,
 		close(jobs)
 		wg.Wait()
 
-		log.Printf("✅ Selesai Series Hal %d: %d baru disimpan (Total: %d series)", currentPage, pageIngested, totalIngested)
+		log.Printf("✅ Completed Series Page %d: %d new series stored (Total: %d series)", currentPage, pageIngested, totalIngested)
 
 		if browseResult.Pagination.TotalPages > 0 && currentPage >= browseResult.Pagination.TotalPages {
-			log.Printf("🎉 Mencapai halaman terakhir series IDLIX (Total %d halaman).", browseResult.Pagination.TotalPages)
+			log.Printf("🎉 Reached last page of IDLIX series (Total %d pages).", browseResult.Pagination.TotalPages)
 			break
 		}
 
@@ -236,7 +236,7 @@ func ingestIDLIXSeries(ctx context.Context, db *sql.DB, startPage, pages, limit,
 		time.Sleep(1500 * time.Millisecond)
 	}
 
-	log.Printf("\n🎉 Ingestion Series Selesai! Berhasil menyimpan %d series ke MySQL.\n", totalIngested)
+	log.Printf("\n🎉 Series Ingestion Complete! Successfully stored %d series to MySQL.\n", totalIngested)
 	return nil
 }
 

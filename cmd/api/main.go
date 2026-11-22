@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
@@ -33,6 +33,12 @@ func main() {
 }
 
 func run() error {
+	// 0. Initialize structured logging
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
+		Level: slog.LevelInfo,
+	}))
+	slog.SetDefault(logger)
+
 	// 1. Load config
 	cfg, err := config.Load()
 	if err != nil {
@@ -45,7 +51,7 @@ func run() error {
 		return fmt.Errorf("opening database: %w", err)
 	}
 	defer db.Close()
-	log.Println("Connected to MySQL")
+	slog.Info("connected to MySQL")
 
 	// 3. Build IDLIX & Mirror infrastructure adapters
 	mirrorMgr := idlix.NewMirrorManager(nil)
@@ -106,7 +112,7 @@ func run() error {
 
 	serverErr := make(chan error, 1)
 	go func() {
-		log.Printf("Server listening on %s", cfg.Addr)
+		slog.Info("server listening", "addr", cfg.Addr)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			serverErr <- err
 		}
@@ -119,13 +125,13 @@ func run() error {
 	case err := <-serverErr:
 		return fmt.Errorf("server error: %w", err)
 	case <-shutdownCtx.Done():
-		log.Println("Shutdown signal received, shutting down gracefully...")
+		slog.Info("shutdown signal received, shutting down gracefully")
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		if err := srv.Shutdown(ctx); err != nil {
 			return fmt.Errorf("graceful shutdown failed: %w", err)
 		}
-		log.Println("Server exited cleanly")
+		slog.Info("server exited cleanly")
 		return nil
 	}
 }
@@ -174,7 +180,7 @@ func (s *productionSigner) Sign(ctx context.Context, film domain.Film, ttl time.
 		if err == nil && playbackInfo.URL != "" {
 			return playbackInfo, nil
 		}
-		log.Printf("[Signer] IDLIX Pentos stream resolution failed for %s (%s): %v", film.Slug, targetSlug, err)
+		slog.Warn("IDLIX Pentos stream resolution failed", "slug", film.Slug, "target_slug", targetSlug, "error", err)
 		return domain.PlaybackInfo{}, fmt.Errorf("video stream not ready or upstream server busy: %w", err)
 	}
 

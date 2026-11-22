@@ -230,7 +230,7 @@ func ingestIDLIX(ctx context.Context, db *sql.DB, targetURL string, startPage, p
 		concurrency = 10
 	}
 
-	log.Printf("🎬 Fast Progressive IDLIX Ingestion: Mulai Hal=%d, Target Hal=%d (0=sampai selesai), Target Film=%d (0=unlimited), Workers=%d, Delay=%dms", startPage, pages, limit, concurrency, delayMs)
+	log.Printf("🎬 Fast Progressive IDLIX Ingestion: Start Page=%d, Target Pages=%d (0=until finished), Target Films=%d (0=unlimited), Workers=%d, Delay=%dms", startPage, pages, limit, concurrency, delayMs)
 
 	totalIngested := 0
 	currentPage := startPage
@@ -244,7 +244,7 @@ func ingestIDLIX(ctx context.Context, db *sql.DB, targetURL string, startPage, p
 		}
 
 		browseURL := fmt.Sprintf("%s/api/browse?type=movie&page=%d", baseURL, currentPage)
-		log.Printf("\n📄 [Halaman %d] Mengambil daftar film: %s", currentPage, browseURL)
+		log.Printf("\n📄 [Page %d] Fetching film list: %s", currentPage, browseURL)
 
 		var resp *http.Response
 		var reqErr error
@@ -264,18 +264,18 @@ func ingestIDLIX(ctx context.Context, db *sql.DB, targetURL string, startPage, p
 			if resp != nil {
 				if resp.StatusCode == http.StatusTooManyRequests {
 					resp.Body.Close()
-					log.Printf("⚠ Halaman %d terkena rate limit (HTTP 429). Menunggu 12 detik (Percobaan %d/5)...", currentPage, attempt)
+					log.Printf("⚠ Page %d hit rate limit (HTTP 429). Waiting 12 seconds (Attempt %d/5)...", currentPage, attempt)
 					time.Sleep(12 * time.Second)
 					continue
 				}
 				resp.Body.Close()
-				log.Printf("⚠ Halaman %d mengembalikan HTTP %d (Percobaan %d/5)", currentPage, resp.StatusCode, attempt)
+				log.Printf("⚠ Page %d returned HTTP %d (Attempt %d/5)", currentPage, resp.StatusCode, attempt)
 			}
 			time.Sleep(3 * time.Second)
 		}
 
 		if resp == nil || resp.StatusCode != http.StatusOK {
-			log.Printf("❌ Gagal memuat halaman %d setelah 5 percobaan: %v", currentPage, reqErr)
+			log.Printf("❌ Failed to load page %d after 5 attempts: %v", currentPage, reqErr)
 			break
 		}
 
@@ -300,7 +300,7 @@ func ingestIDLIX(ctx context.Context, db *sql.DB, targetURL string, startPage, p
 		resp.Body.Close()
 
 		if decodeErr != nil || len(browseResult.Data) == 0 {
-			log.Printf("ℹ Selesai: Tidak ada data lagi di halaman %d.", currentPage)
+			log.Printf("ℹ Finished: No more data on page %d.", currentPage)
 			break
 		}
 
@@ -367,7 +367,7 @@ func ingestIDLIX(ctx context.Context, db *sql.DB, targetURL string, startPage, p
 					}
 
 					if err := upsertFilm(ctx, db, film, genres); err != nil {
-						log.Printf("  ✗ Gagal upsert %s: %v", film.Title, err)
+						log.Printf("  ✗ Failed to upsert %s: %v", film.Title, err)
 						continue
 					}
 
@@ -398,10 +398,10 @@ func ingestIDLIX(ctx context.Context, db *sql.DB, targetURL string, startPage, p
 		close(jobs)
 		wg.Wait()
 
-		log.Printf("✅ Selesai Halaman %d: %d film baru disimpan (Total Akumulasi: %d film)", currentPage, pageIngested, totalIngested)
+		log.Printf("✅ Completed Page %d: %d new films stored (Total: %d films)", currentPage, pageIngested, totalIngested)
 
 		if browseResult.Pagination.TotalPages > 0 && currentPage >= browseResult.Pagination.TotalPages {
-			log.Printf("🎉 Mencapai halaman terakhir IDLIX (Total %d halaman).", browseResult.Pagination.TotalPages)
+			log.Printf("🎉 Reached last page of IDLIX (Total %d pages).", browseResult.Pagination.TotalPages)
 			break
 		}
 
@@ -409,7 +409,7 @@ func ingestIDLIX(ctx context.Context, db *sql.DB, targetURL string, startPage, p
 		time.Sleep(1500 * time.Millisecond)
 	}
 
-	log.Printf("\n🎉 Fast Progressive Ingestion Selesai! Berhasil menyimpan %d film ke MySQL.\n", totalIngested)
+	log.Printf("\n🎉 Fast Progressive Ingestion Complete! Successfully stored %d films to MySQL.\n", totalIngested)
 	return nil
 }
 
