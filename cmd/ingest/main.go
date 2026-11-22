@@ -21,6 +21,7 @@ import (
 
 	"github.com/abilliansyah/film-api/internal/config"
 	"github.com/abilliansyah/film-api/internal/domain"
+	"github.com/abilliansyah/film-api/internal/ingest"
 )
 
 // RawMovie handles flexible JSON payloads from various external movie APIs.
@@ -182,23 +183,11 @@ func isIDLIXSource(rawURL string) bool {
 }
 
 func newBrowserClient() *http.Client {
-	return &http.Client{
-		Timeout: 25 * time.Second,
-	}
+	return ingest.NewBrowserClient()
 }
 
 func setBrowserHeaders(req *http.Request) {
-	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
-	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8")
-	req.Header.Set("Accept-Language", "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7")
-	req.Header.Set("Sec-Ch-Ua", `"Chromium";v="124", "Google Chrome";v="124", "Not-A.Brand";v="99"`)
-	req.Header.Set("Sec-Ch-Ua-Mobile", "?0")
-	req.Header.Set("Sec-Ch-Ua-Platform", `"Windows"`)
-	req.Header.Set("Sec-Fetch-Dest", "document")
-	req.Header.Set("Sec-Fetch-Mode", "navigate")
-	req.Header.Set("Sec-Fetch-Site", "none")
-	req.Header.Set("Sec-Fetch-User", "?1")
-	req.Header.Set("Upgrade-Insecure-Requests", "1")
+	ingest.SetBrowserHeaders(req)
 }
 
 func ingestIDLIX(ctx context.Context, db *sql.DB, targetURL string, startPage, pages, limit, delayMs, concurrency int) error {
@@ -1176,27 +1165,11 @@ func upsertFilm(ctx context.Context, db *sql.DB, film domain.Film, genres []stri
 }
 
 func slugify(s string) string {
-	s = strings.ToLower(s)
-	reg := regexp.MustCompile("[^a-z0-9]+")
-	s = reg.ReplaceAllString(s, "-")
-	return strings.Trim(s, "-")
+	return ingest.Slugify(s)
 }
 
 func parseAnyInt(v any) int {
-	switch val := v.(type) {
-	case float64:
-		return int(val)
-	case int:
-		return val
-	case string:
-		re := regexp.MustCompile(`\d+`)
-		match := re.FindString(val)
-		if match != "" {
-			n, _ := strconv.Atoi(match)
-			return n
-		}
-	}
-	return 0
+	return ingest.ParseAnyInt(v)
 }
 
 func ensureStreamURLColumn(ctx context.Context, db *sql.DB) error {

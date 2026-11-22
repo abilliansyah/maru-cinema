@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/abilliansyah/film-api/internal/domain"
+	"github.com/abilliansyah/film-api/internal/ingest"
 )
 
 type idlixSeriesBrowseItem struct {
@@ -420,27 +421,11 @@ func parseRating(s string) float64 {
 }
 
 func formatImagePath(path string) string {
-	path = strings.TrimSpace(path)
-	if path == "" {
-		return ""
-	}
-	if strings.HasPrefix(path, "http") {
-		return path
-	}
-	return "https://image.tmdb.org/t/p/w500" + path
+	return ingest.FormatImagePath(path)
 }
 
 func parseYear(dateStr string) int {
-	if dateStr == "" {
-		return time.Now().Year()
-	}
-	parts := strings.Split(dateStr, "-")
-	if len(parts) > 0 {
-		if y, err := strconv.Atoi(parts[0]); err == nil && y > 1900 {
-			return y
-		}
-	}
-	return time.Now().Year()
+	return ingest.ParseYear(dateStr)
 }
 
 func upsertSeries(ctx context.Context, db *sql.DB, s domain.Series, genreNames []string) (int64, error) {
