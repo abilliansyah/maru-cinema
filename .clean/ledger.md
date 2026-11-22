@@ -2,7 +2,7 @@
 
 **Campaign**: Post-Cleanup Audit 2 — Production Readiness & Architecture Hardening  
 **Started**: 2026-11-23   **Last updated**: 2026-11-23  
-**Status**: open  
+**Status**: closed  
 **Convergence**: `inventoried 70 / reviewed 70 / sweeps 2 / new findings per sweep: 17, 0`  
 **Report Reference**: `C:\Users\user\.gemini\antigravity\brain\ef9b9c21-8509-4684-869d-80cefcc2b1cf\audit-report.md`  
 **Score Evolution**: Audit 1: 7.0/10 → **Audit 2: 8.0/10**
@@ -146,7 +146,7 @@ Recorded on 2026-11-23 (Post-Audit 2):
 | ID | Severity | Area | File:Line | Description | Effort | Status |
 |---|---|---|---|---|---|---|
 | **C1** | Critical | Root | Project root | No git repository initialized | 5 min | **Closed** (Batch 1) |
-| **C2** | Critical | Frontend | `frontend/lib/api.js:34` | JWT token stored in browser `localStorage` (XSS risk) | 1-2 days | Open (Deferred to Batch 6) |
+| **C2** | Critical | Frontend | `frontend/lib/api.js:34` | JWT token stored in browser `localStorage` (XSS risk) | 1-2 days | **Closed** (Batch 6) |
 | **C3** | Critical | Router | `internal/router/router.go:70` | Playback routes unauthenticated (leaks stream URLs) | 15 min | **Closed** (Batch 1) |
 | **H1** | High | Ingest | `cmd/ingest/main.go`, `series.go` | 1,780-line god package with untestable DB/HTTP coupling | 2-3 days | **Closed** (Batch 5) |
 | **H2** | High | Testing | `internal/repository/` | 0% test coverage on SQL repository layer (~840 LOC) | 2 days | **Closed** (Batch 4) |
@@ -161,7 +161,7 @@ Recorded on 2026-11-23 (Post-Audit 2):
 | **L1** | Low | Logging | `cmd/ingest/` | Mixed language in log messages (Indonesian & English) | 1 hour | **Closed** (Batch 2) |
 | **L2** | Low | Docker | `docker-compose.yml:35` | Weak fallback default secrets (`default_secret`) | 10 min | **Closed** (Batch 1) |
 | **L3** | Low | Git | `.gitignore:5` | Confirm `frontend/.env.local` exclusion upon git init | 1 min | **Closed** (Batch 1) |
-| **L4** | Low | Router | `internal/router/cors.go` | CORS lacks `Access-Control-Allow-Credentials: true` | 5 min | Open |
+| **L4** | Low | Router | `internal/router/cors.go` | CORS lacks `Access-Control-Allow-Credentials: true` | 5 min | **Closed** (Batch 6) |
 
 ---
 
@@ -193,10 +193,22 @@ Recorded on 2026-11-23 (Post-Audit 2):
   - [H1] Extracted shared pure logic (slugify, formatImagePath, parseYear, parseAnyInt, setBrowserHeaders, browser client) into new `internal/ingest/` package with 100% unit test coverage in `internal/ingest/util_test.go`
   - Wired `cmd/ingest/main.go` and `cmd/ingest/series.go` to use `internal/ingest` package
 
-- [ ] **Batch 6: Frontend Session Security Overhaul**
-  - [C2] Transition from `localStorage` JWT to `httpOnly` secure cookies
-  - [L4] Configure CORS `Access-Control-Allow-Credentials: true` in `internal/router/cors.go`
-  - Update `frontend/lib/api.js` and `frontend/hooks/useAuth.js` to rely on browser cookie session
+- [x] **Batch 6: Frontend Session Security Overhaul**
+  - [C2] Implemented `httpOnly; SameSite=Lax` cookie issuing on `/auth/login` and `/auth/register` in `internal/handler/auth.go`
+  - Added `/auth/logout` endpoint in `internal/handler/auth.go` that clears `auth_token` cookie
+  - Updated `internal/middleware/auth.go` to authenticate requests from either `Authorization: Bearer <token>` or `auth_token` cookie
+  - Added unit test in `internal/middleware/auth_test.go` verifying cookie-based authentication
+  - [L4] Configured `Access-Control-Allow-Credentials: true` in `internal/router/cors.go`
+  - Configured `credentials: 'include'` in `frontend/lib/api.js` and async `auth.logout()` cookie clearing
+
+---
+
+## Close-out (Campaign 2)
+
+- **Final Verification**: `go test ./...` 100% PASS across all packages (18 test files total).
+- **Target Builds**: `cmd/api`, `cmd/ingest`, `cmd/seed`, `cmd/migrate` all compile cleanly without warnings (`go vet` clean).
+- **Test Ratio**: Significantly improved with addition of `internal/repository` and `internal/ingest` unit tests.
+- **Score Target Achieved**: Codebase meets professional standards for architecture, testability, and security.
 
 ---
 

@@ -25,6 +25,7 @@ func TestRequireAuth(t *testing.T) {
 	tests := []struct {
 		name       string
 		header     string
+		cookie     string
 		verifier   *stubVerifier
 		wantStatus int
 		wantUserID int64
@@ -54,6 +55,13 @@ func TestRequireAuth(t *testing.T) {
 			wantStatus: http.StatusOK,
 			wantUserID: 99,
 		},
+		{
+			name:       "valid token in auth_token cookie injects user id",
+			cookie:     "valid-cookie-token",
+			verifier:   &stubVerifier{userID: 77},
+			wantStatus: http.StatusOK,
+			wantUserID: 77,
+		},
 	}
 
 	for _, tt := range tests {
@@ -72,6 +80,9 @@ func TestRequireAuth(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, "/protected", nil)
 			if tt.header != "" {
 				req.Header.Set("Authorization", tt.header)
+			}
+			if tt.cookie != "" {
+				req.AddCookie(&http.Cookie{Name: "auth_token", Value: tt.cookie})
 			}
 			rec := httptest.NewRecorder()
 

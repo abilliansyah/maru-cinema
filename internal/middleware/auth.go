@@ -17,12 +17,12 @@ type TokenVerifier interface {
 	Verify(token string) (userID int64, err error)
 }
 
-// RequireAuth rejects requests without a valid Bearer token and injects the user ID
-// into the request context for downstream handlers.
+// RequireAuth rejects requests without a valid Bearer token or auth_token cookie,
+// and injects the user ID into the request context for downstream handlers.
 func RequireAuth(verifier TokenVerifier) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			token, ok := bearerToken(r)
+			token, ok := extractToken(r)
 			if !ok {
 				writeUnauthorized(w)
 				return
@@ -42,6 +42,16 @@ func RequireAuth(verifier TokenVerifier) func(http.Handler) http.Handler {
 func UserID(ctx context.Context) (int64, bool) {
 	userID, ok := ctx.Value(userIDKey).(int64)
 	return userID, ok
+}
+
+func extractToken(r *http.Request) (string, bool) {
+	if token, ok := bearerToken(r); ok {
+		return token, true
+	}
+	if cookie, err := r.Cookie("auth_token"); err == nil && cookie.Value != "" {
+		return cookie.Value, true
+	}
+	return "", false
 }
 
 func bearerToken(r *http.Request) (string, bool) {

@@ -22,6 +22,7 @@ async function fetchAPI(endpoint, options = {}) {
   const url = `${API_BASE_URL}${endpoint}`;
   
   const config = {
+    credentials: 'include',
     ...fetchOptions,
     headers: {
       'Content-Type': 'application/json',
@@ -107,7 +108,10 @@ export const auth = {
     return data;
   },
 
-  logout() {
+  async logout() {
+    try {
+      await fetchAPI('/auth/logout', { method: 'POST' });
+    } catch (_) {}
     if (typeof window !== 'undefined') {
       localStorage.removeItem('auth_token');
     }
