@@ -151,9 +151,9 @@ Recorded on 2026-11-23 (Post-Audit 2):
 | **H1** | High | Ingest | `cmd/ingest/main.go`, `series.go` | 1,780-line god package with untestable DB/HTTP coupling | 2-3 days | Open |
 | **H2** | High | Testing | `internal/repository/` | 0% test coverage on SQL repository layer (~840 LOC) | 2 days | Open |
 | **H3** | High | Observability | Entire backend | No structured logging (uses unstructured `log.Printf`) | 1 day | **Closed** (Batch 2) |
-| **M1** | Medium | Repository | `internal/repository/film.go:170` | N+1 genre query pattern in `genresFor()` | 2 hours | Open |
+| **M1** | Medium | Repository | `internal/repository/film.go:170` | N+1 genre query pattern in `genresFor()` | 2 hours | **Closed** (Batch 3) |
 | **M2** | Medium | Architecture | `internal/repository/film.go:11` | Repository imports `service.FilmFilter` (Port input type) | — | **Accepted** (See decisions.md) |
-| **M3** | Medium | Database | `migrations/` | No migration runner; ad-hoc numbered SQL files | 1 day | Open |
+| **M3** | Medium | Database | `migrations/` | No migration runner; ad-hoc numbered SQL files | 1 day | **Closed** (Batch 3) |
 | **M4** | Medium | Domain | `internal/domain/*.go` | JSON struct tags on domain entities | — | **Accepted** (See decisions.md) |
 | **M5** | Medium | Docs | `README.md:109` | Outdated API endpoints in documentation | 20 min | **Closed** (Batch 1) |
 | **M6** | Medium | Docs | `README.md:78` | Wrong build/run path (`cmd/app` instead of `cmd/api`) | 5 min | **Closed** (Batch 1) |
@@ -182,9 +182,9 @@ Recorded on 2026-11-23 (Post-Audit 2):
   - Added unit test `TestRateLimit_IgnoresSpoofedXFF` in `internal/middleware/ratelimit_test.go`
   - [L1] Standardized logging language to English in `cmd/ingest/main.go` and `cmd/ingest/series.go`
 
-- [ ] **Batch 3: Database & Query Performance**
-  - [M1] Fix N+1 genre query pattern in `internal/repository/film.go` using batch SQL queries (`WHERE film_id IN (...)`)
-  - [M3] Standardize migration format and add migration runner script / `golang-migrate` support
+- [x] **Batch 3: Database & Query Performance**
+  - [M1] Fixed N+1 genre query pattern in `internal/repository/film.go` using batch SQL queries (`loadGenresForFilms`) for `List()` and `Search()`
+  - [M3] Created automated migration runner tool in `cmd/migrate/main.go` with `schema_migrations` tracking table and idempotent execution
 
 - [ ] **Batch 4: Repository Test Infrastructure**
   - [H2] Create integration/mock test suite for `internal/repository/` (`film_test.go`, `user_test.go`, `watchlist_test.go`) to achieve ≥40% overall test ratio

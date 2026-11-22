@@ -110,7 +110,14 @@ func (s *FilmStore) List(ctx context.Context, filter service.FilmFilter) ([]doma
 	}
 	defer rows.Close()
 
-	return collectFilms(rows)
+	films, err := collectFilms(rows)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.loadGenresForFilms(ctx, films); err != nil {
+		return nil, err
+	}
+	return films, nil
 }
 
 // Count returns the total number of published films matching the filter.
@@ -164,7 +171,14 @@ func (s *FilmStore) Search(ctx context.Context, query string, limit int) ([]doma
 	}
 	defer rows.Close()
 
-	return collectFilms(rows)
+	films, err := collectFilms(rows)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.loadGenresForFilms(ctx, films); err != nil {
+		return nil, err
+	}
+	return films, nil
 }
 
 func (s *FilmStore) genresFor(ctx context.Context, filmID int64) ([]domain.Genre, error) {
@@ -190,6 +204,48 @@ func (s *FilmStore) genresFor(ctx context.Context, filmID int64) ([]domain.Genre
 		genres = append(genres, g)
 	}
 	return genres, rows.Err()
+}
+
+func (s *FilmStore) loadGenresForFilms(ctx context.Context, films []domain.Film) error {
+	if len(films) == 0 {
+		return nil
+	}
+
+	filmIDs := make([]any, len(films))
+	placeholders := make([]string, len(films))
+	filmIndex := make(map[int64]*domain.Film, len(films))
+	for i := range films {
+		filmIDs[i] = films[i].ID
+		placeholders[i] = "?"
+		filmIndex[films[i].ID] = &films[i]
+	}
+
+	query := fmt.Sprintf(`
+		SELECT fg.film_id, g.id, g.slug, g.name
+		FROM genres g
+		JOIN film_genres fg ON fg.genre_id = g.id
+		WHERE fg.film_id IN (%s)
+		ORDER BY g.name`, strings.Join(placeholders, ","))
+
+	rows, err := s.db.QueryContext(ctx, query, filmIDs...)
+	if err != nil {
+		return fmt.Errorf("batch loading genres: %w", err)
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var (
+			filmID int64
+			g      domain.Genre
+		)
+		if err := rows.Scan(&filmID, &g.ID, &g.Slug, &g.Name); err != nil {
+			return fmt.Errorf("scanning batch genre: %w", err)
+		}
+		if f, ok := filmIndex[filmID]; ok {
+			f.Genres = append(f.Genres, g)
+		}
+	}
+	return rows.Err()
 }
 
 type filmScanner interface {
