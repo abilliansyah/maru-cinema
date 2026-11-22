@@ -149,7 +149,7 @@ Recorded on 2026-11-23 (Post-Audit 2):
 | **C2** | Critical | Frontend | `frontend/lib/api.js:34` | JWT token stored in browser `localStorage` (XSS risk) | 1-2 days | Open (Deferred to Batch 6) |
 | **C3** | Critical | Router | `internal/router/router.go:70` | Playback routes unauthenticated (leaks stream URLs) | 15 min | **Closed** (Batch 1) |
 | **H1** | High | Ingest | `cmd/ingest/main.go`, `series.go` | 1,780-line god package with untestable DB/HTTP coupling | 2-3 days | Open |
-| **H2** | High | Testing | `internal/repository/` | 0% test coverage on SQL repository layer (~840 LOC) | 2 days | Open |
+| **H2** | High | Testing | `internal/repository/` | 0% test coverage on SQL repository layer (~840 LOC) | 2 days | **Closed** (Batch 4) |
 | **H3** | High | Observability | Entire backend | No structured logging (uses unstructured `log.Printf`) | 1 day | **Closed** (Batch 2) |
 | **M1** | Medium | Repository | `internal/repository/film.go:170` | N+1 genre query pattern in `genresFor()` | 2 hours | **Closed** (Batch 3) |
 | **M2** | Medium | Architecture | `internal/repository/film.go:11` | Repository imports `service.FilmFilter` (Port input type) | — | **Accepted** (See decisions.md) |
@@ -186,8 +186,8 @@ Recorded on 2026-11-23 (Post-Audit 2):
   - [M1] Fixed N+1 genre query pattern in `internal/repository/film.go` using batch SQL queries (`loadGenresForFilms`) for `List()` and `Search()`
   - [M3] Created automated migration runner tool in `cmd/migrate/main.go` with `schema_migrations` tracking table and idempotent execution
 
-- [ ] **Batch 4: Repository Test Infrastructure**
-  - [H2] Create integration/mock test suite for `internal/repository/` (`film_test.go`, `user_test.go`, `watchlist_test.go`) to achieve ≥40% overall test ratio
+- [x] **Batch 4: Repository Test Infrastructure**
+  - [H2] Created unit test suite for `internal/repository/` using `go-sqlmock` (`film_test.go`, `user_test.go`, `watchlist_test.go`, `series_test.go`) covering all queries, errors, and mappings without live MySQL dependency
 
 - [ ] **Batch 5: Ingest Architecture Modularization**
   - [H1] Extract scraping logic from `cmd/ingest/main.go` and `cmd/ingest/series.go` into `internal/ingest/` package with interfaces for HTTP and repository upsert
