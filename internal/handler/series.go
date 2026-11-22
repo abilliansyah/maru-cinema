@@ -28,11 +28,15 @@ func NewSeriesHandler(series *service.SeriesService, resolver SeriesPlaybackReso
 	return &SeriesHandler{series: series, resolver: resolver}
 }
 
-// Routes registers the series endpoints on r.
+// Routes registers public series catalog endpoints on r.
 func (h *SeriesHandler) Routes(r chi.Router) {
 	r.Get("/series", h.list)
 	r.Get("/series/{slug}", h.get)
 	r.Get("/series/{slug}/seasons/{season}", h.seasonEpisodes)
+}
+
+// PlaybackRoutes registers authenticated playback endpoints on r.
+func (h *SeriesHandler) PlaybackRoutes(r chi.Router) {
 	r.Get("/series/{slug}/seasons/{season}/episodes/{episode}/playback", h.playback)
 }
 

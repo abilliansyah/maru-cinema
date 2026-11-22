@@ -74,7 +74,7 @@ ADDR=:8080
 4. **Install dependencies & run**
 ```bash
 go mod download
-go run ./cmd/app
+go run ./cmd/api
 ```
 
 Backend akan berjalan di `http://localhost:8080`
@@ -106,22 +106,35 @@ Frontend akan berjalan di `http://localhost:3000`
 
 ## 📝 API Endpoints
 
-### Authentication
-- `POST /auth/register` - Register user baru
-- `POST /auth/login` - Login user
+### Health Check
+- `GET /healthz` - Health probe & status database
 
-### Catalog
-- `GET /catalog` - List semua film
-- `GET /catalog/:slug` - Detail film
-- `GET /catalog/search?q=query` - Search film
+### Authentication (Rate limit: 15 req/min)
+- `POST /auth/register` - Register user baru (`username`, `email`, `password`)
+- `POST /auth/login` - Login user (`email`, `password`) → returns JWT token
 
-### Playback
-- `GET /playback/:slug/stream` - Get stream URL (requires auth)
+### Film Catalog (Rate limit: 120 req/min)
+- `GET /films` - List semua film (Query: `genre`, `page`, `limit`)
+- `GET /films/{slug}` - Detail film berdasarkan slug
+- `GET /search?q={query}` - Pencarian film (maks. 100 karakter)
 
-### Watchlist
-- `GET /watchlist` - Get user's watchlist (requires auth)
-- `POST /watchlist` - Add film to watchlist (requires auth)
-- `DELETE /watchlist/:slug` - Remove from watchlist (requires auth)
+### TV Series (Rate limit: 120 req/min)
+- `GET /series` - List serial TV (Query: `genre`, `page`, `limit`)
+- `GET /series/{slug}` - Detail serial TV beserta daftar seasons
+- `GET /series/{slug}/seasons/{season}` - Daftar episode per season
+
+### Playback & Streams (Protected - Requires Bearer Token)
+- `GET /films/{slug}/playback` - Mendapatkan stream URL & subtitle film
+- `GET /series/{slug}/seasons/{season}/episodes/{episode}/playback` - Mendapatkan stream URL episode serial
+
+### Watchlist (Protected - Requires Bearer Token)
+- `GET /watchlist` - Mendapatkan daftar watchlist user
+- `POST /watchlist` - Menambahkan film/series ke watchlist (`{"film_id": 1}`)
+- `DELETE /watchlist/{id}` - Menghapus item dari watchlist
+
+### Admin (Protected - Requires X-Admin-Key Header)
+- `POST /admin/refresh-mirrors` - Trigger refresh mirror domains
+- `POST /admin/clear-cache` - Clear cache stream/mirrors
 
 ## 🎨 Design System
 
@@ -177,10 +190,10 @@ npm run lint
 ### Backend
 ```bash
 # Build binary
-go build -o bin/server ./cmd/app
+go build -o bin/maru-api ./cmd/api
 
 # Run with systemd atau Docker
-./bin/server
+./bin/maru-api
 ```
 
 ### Frontend

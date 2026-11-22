@@ -32,8 +32,8 @@ services:
     environment:
       ADDR: ":8080"
       MYSQL_DSN: "${MYSQL_USER:-maru}:${MYSQL_PASSWORD:-marupassword}@tcp(mysql:3306)/${MYSQL_DATABASE:-film_db}?parseTime=true&charset=utf8mb4"
-      JWT_SECRET: "${JWT_SECRET:-maru-production-jwt-secret-key-change-in-prod}"
-      ADMIN_KEY: "${ADMIN_KEY:-maru-admin-secret-key}"
+      JWT_SECRET: "${JWT_SECRET:?JWT_SECRET is required}"
+      ADMIN_KEY: "${ADMIN_KEY:?ADMIN_KEY is required}"
       ALLOWED_ORIGINS: "${ALLOWED_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}"
     depends_on:
       mysql:

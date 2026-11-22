@@ -63,17 +63,20 @@ func New(deps Deps) http.Handler {
 	// Auth routes with strict rate limiting (15 requests per minute per IP to prevent brute force)
 	r.Group(func(authRouter chi.Router) {
 		authRouter.Use(middleware.RateLimit(15, 1*time.Minute))
-		deps.Auth.Routes(authRouter)
+		if deps.Auth != nil {
+			deps.Auth.Routes(authRouter)
+		}
 	})
 
 	// Public catalog routes with generous rate limit (120 requests per minute)
 	r.Group(func(catalogRouter chi.Router) {
 		catalogRouter.Use(middleware.RateLimit(120, 1*time.Minute))
-		deps.Catalog.Routes(catalogRouter)
+		if deps.Catalog != nil {
+			deps.Catalog.Routes(catalogRouter)
+		}
 		if deps.Series != nil {
 			deps.Series.Routes(catalogRouter)
 		}
-		deps.Playback.Routes(catalogRouter)
 	})
 
 	if deps.Admin != nil {
@@ -85,9 +88,18 @@ func New(deps Deps) http.Handler {
 		})
 	}
 
+	// Protected routes (requires valid JWT token)
 	r.Group(func(protected chi.Router) {
 		protected.Use(middleware.RequireAuth(deps.Tokens))
-		deps.Watchlist.Routes(protected)
+		if deps.Watchlist != nil {
+			deps.Watchlist.Routes(protected)
+		}
+		if deps.Playback != nil {
+			deps.Playback.Routes(protected)
+		}
+		if deps.Series != nil {
+			deps.Series.PlaybackRoutes(protected)
+		}
 	})
 
 	return r

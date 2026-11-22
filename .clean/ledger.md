@@ -145,9 +145,9 @@ Recorded on 2026-11-23 (Post-Audit 2):
 
 | ID | Severity | Area | File:Line | Description | Effort | Status |
 |---|---|---|---|---|---|---|
-| **C1** | Critical | Root | Project root | No git repository initialized | 5 min | Open |
+| **C1** | Critical | Root | Project root | No git repository initialized | 5 min | **Closed** (Batch 1) |
 | **C2** | Critical | Frontend | `frontend/lib/api.js:34` | JWT token stored in browser `localStorage` (XSS risk) | 1-2 days | Open (Deferred to Batch 6) |
-| **C3** | Critical | Router | `internal/router/router.go:70` | Playback routes unauthenticated (leaks stream URLs) | 15 min | Open |
+| **C3** | Critical | Router | `internal/router/router.go:70` | Playback routes unauthenticated (leaks stream URLs) | 15 min | **Closed** (Batch 1) |
 | **H1** | High | Ingest | `cmd/ingest/main.go`, `series.go` | 1,780-line god package with untestable DB/HTTP coupling | 2-3 days | Open |
 | **H2** | High | Testing | `internal/repository/` | 0% test coverage on SQL repository layer (~840 LOC) | 2 days | Open |
 | **H3** | High | Observability | Entire backend | No structured logging (uses unstructured `log.Printf`) | 1 day | Open |
@@ -155,24 +155,26 @@ Recorded on 2026-11-23 (Post-Audit 2):
 | **M2** | Medium | Architecture | `internal/repository/film.go:11` | Repository imports `service.FilmFilter` (Port input type) | — | **Accepted** (See decisions.md) |
 | **M3** | Medium | Database | `migrations/` | No migration runner; ad-hoc numbered SQL files | 1 day | Open |
 | **M4** | Medium | Domain | `internal/domain/*.go` | JSON struct tags on domain entities | — | **Accepted** (See decisions.md) |
-| **M5** | Medium | Docs | `README.md:109` | Outdated API endpoints in documentation | 20 min | Open |
-| **M6** | Medium | Docs | `README.md:78` | Wrong build/run path (`cmd/app` instead of `cmd/api`) | 5 min | Open |
+| **M5** | Medium | Docs | `README.md:109` | Outdated API endpoints in documentation | 20 min | **Closed** (Batch 1) |
+| **M6** | Medium | Docs | `README.md:78` | Wrong build/run path (`cmd/app` instead of `cmd/api`) | 5 min | **Closed** (Batch 1) |
 | **M7** | Medium | Middleware | `internal/middleware/ratelimit.go:98` | Rate limiter trusts unvalidated `X-Forwarded-For` header | 30 min | Open |
 | **L1** | Low | Logging | `cmd/ingest/` | Mixed language in log messages (Indonesian & English) | 1 hour | Open |
-| **L2** | Low | Docker | `docker-compose.yml:35` | Weak fallback default secrets (`default_secret`) | 10 min | Open |
-| **L3** | Low | Git | `.gitignore:5` | Confirm `frontend/.env.local` exclusion upon git init | 1 min | Open |
+| **L2** | Low | Docker | `docker-compose.yml:35` | Weak fallback default secrets (`default_secret`) | 10 min | **Closed** (Batch 1) |
+| **L3** | Low | Git | `.gitignore:5` | Confirm `frontend/.env.local` exclusion upon git init | 1 min | **Closed** (Batch 1) |
 | **L4** | Low | Router | `internal/router/cors.go` | CORS lacks `Access-Control-Allow-Credentials: true` | 5 min | Open |
 
 ---
 
 ### Prioritized Batch Plan (Campaign 2)
 
-- [ ] **Batch 1: Quick Wins & Critical Protection**
-  - [C1] Initialize git repository (`git init`), verify `.gitignore` ignores `.env` and `*.local` [L3]
-  - [C3] Move `/films/{slug}/playback` and `/series/.../playback` routes into `RequireAuth` group in `internal/router/router.go`
-  - [M5] Correct API documentation in `README.md` to match actual routes (`/films`, `/search`, `/auth`, etc.)
-  - [M6] Fix build paths in `README.md` (`cmd/app` → `cmd/api`)
-  - [L2] Hard fail on missing Docker secrets in `docker-compose.yml` (`${JWT_SECRET:?required}`)
+- [x] **Batch 1: Quick Wins & Critical Protection**
+  - [C1] Initialized git repository (`git init`), created baseline commit
+  - [L3] Verified `.gitignore` strictly ignores `.env` and `frontend/.env.local`
+  - [C3] Moved `/films/{slug}/playback` and `/series/.../playback` routes into `RequireAuth` group in `internal/router/router.go` and `internal/handler/series.go`
+  - Added regression unit tests in `internal/router/router_test.go` verifying 401 on unauthenticated playback and 200 with valid JWT
+  - [M5] Corrected API documentation in `README.md` to match actual live routes
+  - [M6] Corrected build/run paths in `README.md` (`cmd/app` → `cmd/api`)
+  - [L2] Enforced fail-fast Docker secrets in `docker-compose.yml` (`${JWT_SECRET:?JWT_SECRET is required}`)
 
 - [ ] **Batch 2: Observability & Security Hardening**
   - [H3] Standardize on `log/slog` across `cmd/api`, `internal/middleware`, `internal/handler`
