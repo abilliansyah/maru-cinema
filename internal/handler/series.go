@@ -111,6 +111,10 @@ func (h *SeriesHandler) playback(w http.ResponseWriter, r *http.Request) {
 	var epID string
 	if err == nil {
 		epID = ep.IDLIXEpisodeID
+		if ep.StreamURL != "" && !strings.Contains(ep.StreamURL, "idlix") && !strings.Contains(ep.StreamURL, "api/watch") && !strings.Contains(ep.StreamURL, "asia9sports") {
+			writeJSON(w, http.StatusOK, domain.PlaybackInfo{URL: ep.StreamURL})
+			return
+		}
 	}
 
 	if h.resolver == nil {

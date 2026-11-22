@@ -2,7 +2,9 @@ package idlix
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -72,6 +74,9 @@ func NewMirrorManager(initialMirrors []string) *MirrorManager {
 				MaxIdleConns:        10,
 				IdleConnTimeout:     30 * time.Second,
 				DisableCompression: false,
+				TLSClientConfig: &tls.Config{
+					InsecureSkipVerify: true,
+				},
 			},
 		},
 	}
@@ -146,8 +151,13 @@ func (m *MirrorManager) CheckMirror(ctx context.Context, mirror string) MirrorHe
 	}
 	defer resp.Body.Close()
 
+	bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+	bodyStr := string(bodyBytes)
+
 	status := "offline"
-	if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusFound || resp.StatusCode == http.StatusMovedPermanently {
+	if strings.Contains(bodyStr, "Situs Diblokir") || strings.Contains(bodyStr, "Internet Positif") {
+		status = "offline"
+	} else if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusFound || resp.StatusCode == http.StatusMovedPermanently {
 		status = "online"
 	} else if resp.StatusCode == http.StatusForbidden {
 		status = "degraded"

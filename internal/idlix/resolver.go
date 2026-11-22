@@ -3,6 +3,7 @@ package idlix
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -88,6 +89,17 @@ type idlixRedeemResponse struct {
 	ExpiresAt int64              `json:"expiresAt"`
 }
 
+func newResolverTransport() *http.Transport {
+	return &http.Transport{
+		MaxIdleConns:        10,
+		IdleConnTimeout:     30 * time.Second,
+		DisableCompression: false,
+		TLSClientConfig: &tls.Config{
+			InsecureSkipVerify: true,
+		},
+	}
+}
+
 // PrewarmFilms starts background goroutines to resolve and cache streams for the provided slugs.
 func (r *Resolver) PrewarmFilms(slugs []string) {
 	go func() {
@@ -166,8 +178,9 @@ func (r *Resolver) ResolveIDLIXStream(ctx context.Context, slug string) (domain.
 
 	jar, _ := cookiejar.New(nil)
 	client := &http.Client{
-		Timeout: 45 * time.Second,
-		Jar:     jar,
+		Timeout:   45 * time.Second,
+		Jar:       jar,
+		Transport: newResolverTransport(),
 	}
 
 	baseMirror := r.mirrors.GetActiveMirror()
@@ -474,8 +487,9 @@ func (r *Resolver) ResolveIDLIXEpisodeStream(ctx context.Context, seriesSlug str
 
 	jar, _ := cookiejar.New(nil)
 	client := &http.Client{
-		Timeout: 45 * time.Second,
-		Jar:     jar,
+		Timeout:   45 * time.Second,
+		Jar:       jar,
+		Transport: newResolverTransport(),
 	}
 
 	baseMirror := r.mirrors.GetActiveMirror()

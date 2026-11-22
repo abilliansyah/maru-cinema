@@ -2,6 +2,7 @@ package idlix
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -27,6 +28,14 @@ func NewSeriesFetcher(mirrors *MirrorManager) *SeriesFetcher {
 		mirrors: mirrors,
 		client: &http.Client{
 			Timeout: 15 * time.Second,
+			Transport: &http.Transport{
+				MaxIdleConns:        10,
+				IdleConnTimeout:     30 * time.Second,
+				DisableCompression: false,
+				TLSClientConfig: &tls.Config{
+					InsecureSkipVerify: true,
+				},
+			},
 		},
 	}
 }
