@@ -64,9 +64,9 @@ func main() {
 	flag.Parse()
 
 	if *seriesFlag && *apiURL == "" {
-		*apiURL = "https://z2.idlixku.com/series"
+		*apiURL = "https://z3.idlixku.com/series"
 	} else if *idlixFlag && *apiURL == "" {
-		*apiURL = "https://z2.idlixku.com/movie"
+		*apiURL = "https://z3.idlixku.com/movie"
 	}
 
 	if *filePath == "" && *apiURL == "" {
@@ -349,7 +349,7 @@ func ingestIDLIX(ctx context.Context, db *sql.DB, targetURL string, startPage, p
 							PosterURL:   poster,
 							ReleaseYear: year,
 							RuntimeMin:  runtime,
-							StreamURL:   fmt.Sprintf("https://z2.idlixku.com/api/watch/session/media?slug=%s", slug),
+							StreamURL:   fmt.Sprintf("https://z3.idlixku.com/api/watch/session/media?slug=%s", slug),
 							Licensed:    true,
 							PublishedAt: time.Now(),
 						}
@@ -605,7 +605,7 @@ func fetchIDLIXMovieFromAPI(ctx context.Context, client *http.Client, apiURL, sl
 		Synopsis:    detail.Overview,
 		PosterURL:   poster,
 		TrailerURL:  normalizeYouTubeEmbedURL(detail.TrailerURL),
-		StreamURL:   fmt.Sprintf("https://z2.idlixku.com/api/watch/session/media?slug=%s", slug),
+		StreamURL:   fmt.Sprintf("https://z3.idlixku.com/api/watch/session/media?slug=%s", slug),
 		ReleaseYear: year,
 		RuntimeMin:  runtime,
 		Licensed:    true,
@@ -659,7 +659,7 @@ func parseIDLIXMovieHTML(htmlStr, detailURL, fallbackSlug string) (domain.Film, 
 		if ok {
 			// If stream URL is empty, set official IDLIX stream API URL
 			if film.StreamURL == "" {
-				film.StreamURL = fmt.Sprintf("https://z2.idlixku.com/api/watch/session/media?slug=%s", film.Slug)
+				film.StreamURL = fmt.Sprintf("https://z3.idlixku.com/api/watch/session/media?slug=%s", film.Slug)
 			}
 			return film, genres, nil
 		}
@@ -858,7 +858,7 @@ func parseMovieFromMetaTags(htmlStr, detailURL, fallbackSlug string) (domain.Fil
 		slug = slugify(title)
 	}
 
-	streamURL := fmt.Sprintf("https://z2.idlixku.com/api/watch/session/media?slug=%s", slug)
+	streamURL := fmt.Sprintf("https://z3.idlixku.com/api/watch/session/media?slug=%s", slug)
 
 	film := domain.Film{
 		Title:       title,

@@ -14,6 +14,7 @@ import (
 )
 
 var defaultIDLIXMirrors = []string{
+	"https://z3.idlixku.com",
 	"https://z2.idlixku.com",
 	"https://tv2.idlixku.com",
 	"https://idlixofficial.com",

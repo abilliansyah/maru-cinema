@@ -75,7 +75,7 @@ type idlixSeasonDetail struct {
 
 func ingestIDLIXSeries(ctx context.Context, db *sql.DB, startPage, pages, limit, delayMs, concurrency int) error {
 	client := newBrowserClient()
-	baseURL := "https://z2.idlixku.com"
+	baseURL := "https://z3.idlixku.com"
 
 	if startPage <= 0 {
 		startPage = 1
@@ -306,7 +306,7 @@ func fetchIDLIXSeriesDetail(ctx context.Context, client *http.Client, baseURL st
 		NumberOfEpisodes: numEps,
 		VoteAverage:      parseRating(voteAvg),
 		TrailerURL:       detail.TrailerURL,
-		StreamURL:        fmt.Sprintf("https://z2.idlixku.com/series/%s?play=1", detail.Slug),
+		StreamURL:        fmt.Sprintf("https://z3.idlixku.com/series/%s?play=1", detail.Slug),
 		Licensed:         true,
 		PublishedAt:      time.Now(),
 	}
@@ -383,7 +383,7 @@ func fetchSeasonEpisodes(ctx context.Context, client *http.Client, baseURL, seri
 			StillPath:      formatImagePath(ep.StillPath),
 			AirDate:        ep.AirDate,
 			RuntimeMin:     ep.Runtime,
-			StreamURL:      fmt.Sprintf("https://z2.idlixku.com/series/%s?s=%d&e=%d", seriesSlug, seasonNum, ep.EpisodeNumber),
+			StreamURL:      fmt.Sprintf("https://z3.idlixku.com/series/%s?s=%d&e=%d", seriesSlug, seasonNum, ep.EpisodeNumber),
 		})
 	}
 	return episodes, nil
@@ -402,7 +402,7 @@ func buildSeriesFromBrowseItem(item idlixSeriesBrowseItem) domain.Series {
 		NumberOfSeasons:  item.NumberOfSeasons,
 		NumberOfEpisodes: item.NumberOfEpisodes,
 		VoteAverage:      parseRating(item.VoteAverage),
-		StreamURL:        fmt.Sprintf("https://z2.idlixku.com/series/%s?play=1", item.Slug),
+		StreamURL:        fmt.Sprintf("https://z3.idlixku.com/series/%s?play=1", item.Slug),
 		Licensed:         true,
 		PublishedAt:      time.Now(),
 	}
