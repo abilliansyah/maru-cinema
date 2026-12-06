@@ -7,6 +7,7 @@ import Link from 'next/link';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import { series } from '@/lib/api';
+import { useAuth } from '@/hooks/useAuth';
 import Hls from 'hls.js';
 import {
   Play,
@@ -32,6 +33,7 @@ export default function SeriesDetailPage() {
   const params = useParams();
   const router = useRouter();
   const slug = params.slug;
+  const { isAuthenticated } = useAuth();
 
   const [seriesData, setSeriesData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -172,6 +174,11 @@ export default function SeriesDetailPage() {
 
   // Handle Play Episode
   const handlePlayEpisode = async (snNum, epNum, epData) => {
+    if (!isAuthenticated) {
+      router.push(`/login?redirect=/series/${slug}`);
+      return;
+    }
+
     setActiveEpisode({
       seasonNumber: snNum,
       episodeNumber: epNum,
