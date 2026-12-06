@@ -4,6 +4,13 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Play, Star, SpeakerHigh, SpeakerSlash } from '@phosphor-icons/react';
 
+// Upgrade TMDB image URL to target resolution without importing server-only TMDBKeyManager
+function upgradeTmdbBackdrop(url, size = 'original') {
+  if (!url || typeof url !== 'string') return '';
+  const match = url.match(/^https?:\/\/image\.tmdb\.org\/t\/p\/[^/]+\/(.+)$/);
+  return match ? `https://image.tmdb.org/t/p/${size}/${match[1]}` : url;
+}
+
 // Ekstrak ID Video dari URL YouTube trailer
 function extractYouTubeId(url) {
   if (!url) return null;
@@ -22,10 +29,11 @@ function formatDuration(runtimeMin) {
   return `${minutes} mnt`;
 }
 
-// ── HeroSlide: satu item carousel dengan background YouTube & auto trailer ────
+// ── HeroSlide: satu item carousel dengan HD TMDB backdrop & auto trailer ──────
 function HeroSlide({ item, isActive, isMuted, onToggleMute }) {
   // Initialize hooks FIRST before any conditional logic
   const [posterSrc, setPosterSrc] = useState('');
+  const [logoError, setLogoError] = useState(false);
   const [showVideo, setShowVideo] = useState(false);
   const [videoLoaded, setVideoLoaded] = useState(false);
 
@@ -39,16 +47,38 @@ function HeroSlide({ item, isActive, isMuted, onToggleMute }) {
   const ytId = extractYouTubeId(trailer_url);
   const tmdbBackdrop = backdropUrl || backdrop_url || backdrop_path || poster_url || poster_path;
 
-  // Sync poster saat item berubah
+  // Sync poster saat item berubah — selalu utamakan HD TMDB backdrop (/original)
   useEffect(() => {
-    if (item && ytId) {
+    if (!item) {
+      setPosterSrc('');
+      return;
+    }
+    if (tmdbBackdrop) {
+      setPosterSrc(upgradeTmdbBackdrop(tmdbBackdrop, 'original'));
+    } else if (ytId) {
       setPosterSrc(`https://img.youtube.com/vi/${ytId}/maxresdefault.jpg`);
-    } else if (item && tmdbBackdrop) {
-      setPosterSrc(tmdbBackdrop);
     } else {
       setPosterSrc('');
     }
   }, [item, ytId, tmdbBackdrop]);
+
+  // Reset logo fallback state saat logoUrl berubah
+  useEffect(() => {
+    setLogoError(false);
+  }, [logoUrl]);
+
+  const handlePosterError = () => {
+    if (!posterSrc) return;
+    if (posterSrc.includes('image.tmdb.org/t/p/original/')) {
+      setPosterSrc(upgradeTmdbBackdrop(posterSrc, 'w1280'));
+    } else if (ytId && !posterSrc.includes('img.youtube.com')) {
+      setPosterSrc(`https://img.youtube.com/vi/${ytId}/maxresdefault.jpg`);
+    } else if (ytId && posterSrc.includes('maxresdefault')) {
+      setPosterSrc(`https://img.youtube.com/vi/${ytId}/hqdefault.jpg`);
+    } else {
+      setPosterSrc('');
+    }
+  };
 
   // Logic auto-run video trailer setelah 2 detik berada di slide yang aktif
   useEffect(() => {
@@ -83,21 +113,15 @@ function HeroSlide({ item, isActive, isMuted, onToggleMute }) {
       }`}
       aria-hidden={!isActive}
     >
-      {/* ── Background Layer 1: Poster Thumbnail dari YouTube / TMDB ── */}
+      {/* ── Background Layer 1: Full-HD TMDB Backdrop (fallback YouTube) ── */}
       <div className={`absolute inset-0 transition-opacity duration-1000 ${showVideo && videoLoaded ? 'opacity-0' : 'opacity-100'}`}>
         {posterSrc && (
           /* eslint-disable-next-line @next/next/no-img-element */
           <img
             src={posterSrc}
             alt={title}
-            onError={() => {
-              if (ytId && posterSrc.includes('maxresdefault')) {
-                setPosterSrc(`https://img.youtube.com/vi/${ytId}/hqdefault.jpg`);
-              } else if (tmdbBackdrop && posterSrc !== tmdbBackdrop) {
-                setPosterSrc(tmdbBackdrop);
-              }
-            }}
-            className="w-full h-full object-cover object-center opacity-70"
+            onError={handlePosterError}
+            className="w-full h-full object-cover object-center opacity-100"
           />
         )}
       </div>
@@ -115,28 +139,28 @@ function HeroSlide({ item, isActive, isMuted, onToggleMute }) {
         </div>
       )}
 
-      {/* IDLIX-Style Overlays: Lebih terang & subtle */}
-      <div className="absolute inset-0 bg-gradient-to-r from-black/85 via-black/50 to-transparent" />
-      <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent" />
+      {/* Cinematic IDLIX-Style Vignettes: tajam di kanan, kontras tinggi di kiri & bawah */}
+      <div className="absolute inset-0 bg-gradient-to-r from-[#07080b]/90 via-[#07080b]/45 to-transparent" />
+      <div className="absolute inset-0 bg-gradient-to-t from-[#07080b] via-[#07080b]/35 to-transparent" />
 
       {/* Konten Hero Slide */}
       <div className="absolute bottom-0 left-0 right-0 pb-16 sm:pb-20 pt-20">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10">
           <div className="max-w-2xl space-y-3">
 
-            {/* Category badge - Clean & Modern */}
-            <div className="flex items-center gap-2">
-              <span className={`inline-flex items-center px-2.5 py-1 rounded-md text-[10px] font-bold tracking-wider uppercase ${
+            {/* Category badge — Solid Crimson / Indigo */}
+            <div className="flex items-center gap-2.5">
+              <span className={`inline-flex items-center px-2.5 py-0.5 rounded text-[11px] font-bold tracking-wider uppercase shadow-sm ${
                 isTV
-                  ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/30'
-                  : 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
+                  ? 'bg-indigo-600 text-white'
+                  : 'bg-rose-600 text-white'
               }`}>
                 {isTV ? 'SERIAL TV' : 'FILM'}
               </span>
 
               {/* Status Trailer Aktif */}
               {showVideo && videoLoaded && (
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/60 backdrop-blur-md border border-white/10 text-[10px] font-medium text-slate-300">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-black/60 backdrop-blur-md border border-white/10 text-[11px] font-medium text-slate-200">
                   <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse" />
                   Trailer Sedang Berputar
                 </span>
@@ -145,23 +169,24 @@ function HeroSlide({ item, isActive, isMuted, onToggleMute }) {
 
             {/* Tagline */}
             {tagline && (
-              <p className="italic text-slate-200 text-xs sm:text-sm tracking-wide drop-shadow-lg">
+              <p className="italic text-slate-200/90 text-xs sm:text-sm tracking-wide drop-shadow-md">
                 {tagline}
               </p>
             )}
 
-            {/* Title: Logo TMDB atau Text */}
-            <div className="min-h-[60px] sm:min-h-[80px] flex items-center">
-              {logoUrl ? (
+            {/* Title: Official TMDB PNG Logo atau Fallback Typography */}
+            <div className="min-h-[64px] sm:min-h-[88px] flex items-center">
+              {logoUrl && !logoError ? (
                 /* eslint-disable-next-line @next/next/no-img-element */
                 <img
                   src={logoUrl}
                   alt={title}
-                  className="max-h-20 sm:max-h-28 max-w-[280px] sm:max-w-[400px] object-contain object-left filter drop-shadow-[0_4px_16px_rgba(0,0,0,0.9)]"
+                  onError={() => setLogoError(true)}
+                  className="max-h-24 sm:max-h-32 max-w-[300px] sm:max-w-[460px] object-contain object-left drop-shadow-[0_6px_24px_rgba(0,0,0,0.85)]"
                   loading="eager"
                 />
               ) : (
-                <h1 className="font-cinematic text-4xl sm:text-5xl lg:text-6xl font-black text-white leading-tight tracking-[0.08em] uppercase drop-shadow-[0_4px_20px_rgba(0,0,0,0.9)]">
+                <h1 className="font-cinematic text-4xl sm:text-5xl lg:text-6xl font-black text-white leading-tight tracking-[0.06em] uppercase drop-shadow-[0_6px_24px_rgba(0,0,0,0.85)]">
                   {title}
                 </h1>
               )}
@@ -170,18 +195,18 @@ function HeroSlide({ item, isActive, isMuted, onToggleMute }) {
             {/* Meta info row: Rating + Tahun + Durasi + Genre */}
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs sm:text-sm font-medium">
               {displayRating > 0 && (
-                <span className="flex items-center gap-1 text-amber-400 font-bold px-2 py-0.5 rounded-full bg-amber-400/10 border border-amber-400/20">
+                <span className="flex items-center gap-1 text-amber-400 font-bold px-2 py-0.5 rounded bg-amber-400/10 border border-amber-400/20">
                   <Star weight="fill" className="w-3.5 h-3.5 text-amber-400" />
                   {displayRating.toFixed(1)}
                 </span>
               )}
-              {year > 0 && <span className="text-slate-300 font-semibold">{year}</span>}
+              {year > 0 && <span className="text-slate-200 font-semibold">{year}</span>}
               {number_of_seasons > 0 && (
-                <span className="text-slate-300">• {number_of_seasons} Season{number_of_seasons > 1 ? 's' : ''}</span>
+                <span className="text-slate-200">• {number_of_seasons} Season{number_of_seasons > 1 ? 's' : ''}</span>
               )}
-              {durationText && <span className="text-slate-300">• {durationText}</span>}
+              {durationText && <span className="text-slate-200">• {durationText}</span>}
               {genreList.length > 0 && (
-                <span className="text-slate-400">
+                <span className="text-slate-300">
                   • {genreList.slice(0, 3).map((g) => (typeof g === 'string' ? g : g.Name || g.name)).filter(Boolean).join(', ')}
                 </span>
               )}
@@ -189,7 +214,7 @@ function HeroSlide({ item, isActive, isMuted, onToggleMute }) {
 
             {/* Overview / Sinopsis dari TMDB */}
             {overview && (
-              <p className="text-slate-200 text-sm sm:text-base leading-relaxed line-clamp-3 max-w-2xl drop-shadow-lg">
+              <p className="text-slate-200/95 text-sm sm:text-base leading-relaxed line-clamp-3 max-w-2xl drop-shadow-md">
                 {overview}
               </p>
             )}
@@ -198,18 +223,19 @@ function HeroSlide({ item, isActive, isMuted, onToggleMute }) {
             <div className="flex items-center gap-3 pt-2">
               <Link
                 href={href}
-                className="inline-flex items-center gap-2 px-7 py-3 rounded-full bg-gradient-to-r from-rose-600 via-rose-500 to-amber-500 hover:from-rose-500 hover:to-amber-400 text-white font-bold text-sm transition-all duration-200 hover:scale-105 active:scale-95 shadow-xl shadow-rose-900/40"
+                className="inline-flex items-center gap-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-semibold text-sm px-6 py-3 shadow-lg shadow-rose-900/40 transition-all duration-200 hover:scale-[1.02] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#07080b]"
               >
                 <Play weight="fill" className="w-4 h-4" />
-                Tonton Sekarang
+                Tonton
               </Link>
 
               {/* Tombol Mute / Unmute untuk video trailer */}
               {showVideo && videoLoaded && (
                 <button
+                  type="button"
                   onClick={onToggleMute}
                   aria-label={isMuted ? 'Nyalakan suara trailer' : 'Matikan suara trailer'}
-                  className="p-3 rounded-full bg-black/60 hover:bg-black/80 backdrop-blur-md text-white border border-white/20 transition-all hover:scale-110 active:scale-95"
+                  className="p-3 rounded-lg bg-black/60 hover:bg-black/80 backdrop-blur-md text-white border border-white/15 transition-all duration-200 hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
                 >
                   {isMuted ? (
                     <SpeakerSlash weight="bold" className="w-4 h-4 text-slate-300" />
@@ -301,17 +327,17 @@ export default function HeroSection({ initialSlides = [] }) {
       <div className="relative w-full h-[75vh] max-h-[680px] bg-gradient-to-br from-black via-zinc-900 to-black flex items-end pb-20">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10">
           <div className="space-y-4">
-            <span className="inline-flex items-center px-2.5 py-1 rounded-md bg-rose-500/20 text-rose-300 border border-rose-500/30 text-[10px] font-bold uppercase tracking-wider">
+            <span className="inline-flex items-center px-2.5 py-0.5 rounded bg-rose-600 text-white text-[11px] font-bold uppercase tracking-wider">
               FILM
             </span>
-            <h1 className="font-cinematic text-5xl sm:text-6xl font-black text-white tracking-[0.08em] uppercase">
+            <h1 className="font-cinematic text-5xl sm:text-6xl font-black text-white tracking-[0.06em] uppercase">
               SELAMAT DATANG DI MARU
             </h1>
             <p className="text-slate-300 text-base max-w-xl">
               Ribuan film dan serial pilihan kualitas sinematik hadir untuk Anda.
             </p>
-            <Link href="/films" className="inline-flex items-center gap-2 px-7 py-3.5 rounded-full bg-gradient-to-r from-rose-600 to-amber-500 hover:from-rose-500 hover:to-amber-400 text-white font-bold text-sm transition-all shadow-xl shadow-rose-900/40 hover:scale-105 active:scale-95">
-              <Play weight="fill" className="w-5 h-5" />
+            <Link href="/films" className="inline-flex items-center gap-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-semibold text-sm px-6 py-3 shadow-lg shadow-rose-900/40 transition-all duration-200 hover:scale-[1.02] active:scale-[0.98]">
+              <Play weight="fill" className="w-4 h-4" />
               Jelajahi Film
             </Link>
           </div>
@@ -339,12 +365,13 @@ export default function HeroSection({ initialSlides = [] }) {
           {slides.map((_, idx) => (
             <button
               key={idx}
+              type="button"
               onClick={() => goTo(idx)}
               aria-label={`Slide ${idx + 1}`}
-              className={`transition-all duration-300 rounded-full ${
+              className={`transition-all duration-300 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 ${
                 idx === current
-                  ? 'w-8 h-2 bg-gradient-to-r from-rose-500 to-amber-400 shadow-md shadow-rose-500/40'
-                  : 'w-2 h-2 bg-white/25 hover:bg-white/60'
+                  ? 'w-8 h-2 bg-rose-600 shadow-md shadow-rose-600/40'
+                  : 'w-2 h-2 bg-white/30 hover:bg-white/60'
               }`}
             />
           ))}
