@@ -290,6 +290,27 @@ export const admin = {
       body: JSON.stringify({ mirror }),
     });
   },
+
+  async getCookiesStatus(adminKey) {
+    return fetchAPI('/admin/idlix-cookies', {
+      headers: { 'X-Admin-Key': adminKey },
+    });
+  },
+
+  async setCookies(adminKey, cookies) {
+    return fetchAPI('/admin/idlix-cookies', {
+      method: 'POST',
+      headers: { 'X-Admin-Key': adminKey },
+      body: JSON.stringify({ cookies }),
+    });
+  },
+
+  async clearCookies(adminKey) {
+    return fetchAPI('/admin/idlix-cookies', {
+      method: 'DELETE',
+      headers: { 'X-Admin-Key': adminKey },
+    });
+  },
 };
 
 export { APIError };

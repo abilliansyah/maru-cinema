@@ -26,7 +26,9 @@ func NewAdminHandler(resolver *idlix.Resolver, mirrors *idlix.MirrorManager) *Ad
 
 // Routes registers the admin endpoints on r.
 func (h *AdminHandler) Routes(r chi.Router) {
+	r.Get("/idlix-cookies", h.HandleGetCookiesStatus)
 	r.Post("/idlix-cookies", h.HandleSetPremiumCookies)
+	r.Delete("/idlix-cookies", h.HandleClearCookies)
 	r.Get("/idlix-mirrors", h.HandleGetMirrors)
 	r.Post("/idlix-mirrors/discover", h.HandleDiscoverMirrors)
 	r.Post("/idlix-mirrors/set", h.HandleSetMirror)
@@ -59,6 +61,26 @@ func (h *AdminHandler) HandleSetPremiumCookies(w http.ResponseWriter, r *http.Re
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"success": true,
 		"message": "IDLIX Premium cookies configured. 1080p streams will now be available.",
+	})
+}
+
+// HandleGetCookiesStatus returns whether IDLIX session/premium cookies are configured.
+func (h *AdminHandler) HandleGetCookiesStatus(w http.ResponseWriter, r *http.Request) {
+	configured, length := h.resolver.GetCookiesStatus()
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"configured": configured,
+		"length":     length,
+	})
+}
+
+// HandleClearCookies removes stored IDLIX session/premium cookies.
+func (h *AdminHandler) HandleClearCookies(w http.ResponseWriter, r *http.Request) {
+	h.resolver.ClearPremiumCookies()
+	slog.Info("premium cookies cleared")
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"success":    true,
+		"configured": false,
+		"message":    "IDLIX cookies cleared",
 	})
 }
 

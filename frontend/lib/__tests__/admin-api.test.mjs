@@ -90,4 +90,28 @@ describe('admin API', () => {
       mirror: 'https://old.idlixku.com',
     });
   });
+
+  it('getCookiesStatus sends GET /admin/idlix-cookies with X-Admin-Key', async () => {
+    await admin.getCookiesStatus('secret-key-123');
+    assert.equal(calls.length, 1);
+    assert.ok(calls[0].url.endsWith('/admin/idlix-cookies'));
+    assert.equal(calls[0].options.headers['X-Admin-Key'], 'secret-key-123');
+  });
+
+  it('setCookies sends POST /admin/idlix-cookies with X-Admin-Key and JSON { cookies }', async () => {
+    await admin.setCookies('secret-key-123', 'a=1; b=2');
+    assert.equal(calls.length, 1);
+    assert.ok(calls[0].url.endsWith('/admin/idlix-cookies'));
+    assert.equal(calls[0].options.method, 'POST');
+    assert.equal(calls[0].options.headers['X-Admin-Key'], 'secret-key-123');
+    assert.deepEqual(JSON.parse(calls[0].options.body), { cookies: 'a=1; b=2' });
+  });
+
+  it('clearCookies sends DELETE /admin/idlix-cookies with X-Admin-Key', async () => {
+    await admin.clearCookies('secret-key-123');
+    assert.equal(calls.length, 1);
+    assert.ok(calls[0].url.endsWith('/admin/idlix-cookies'));
+    assert.equal(calls[0].options.method, 'DELETE');
+    assert.equal(calls[0].options.headers['X-Admin-Key'], 'secret-key-123');
+  });
 });

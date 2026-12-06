@@ -164,3 +164,68 @@ func TestAdminHandler_HandleDeleteMirror(t *testing.T) {
 		}
 	})
 }
+
+func TestAdminHandler_CookiesLifecycle(t *testing.T) {
+	mgr := idlix.NewMirrorManager([]string{"https://example.com"})
+	defer mgr.Close()
+	resolver := idlix.NewResolver(mgr)
+
+	h := handler.NewAdminHandler(resolver, mgr)
+	r := chi.NewRouter()
+	h.Routes(r)
+
+	// Initially unconfigured
+	req := httptest.NewRequest(http.MethodGet, "/idlix-cookies", nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /idlix-cookies status = %d, want 200", rec.Code)
+	}
+	var st struct {
+		Configured bool `json:"configured"`
+		Length     int  `json:"length"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &st); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if st.Configured || st.Length != 0 {
+		t.Fatalf("expected unconfigured initially, got %+v", st)
+	}
+
+	// Set cookies
+	body, _ := json.Marshal(map[string]string{"cookies": "session=abc123; cf_clearance=xyz"})
+	setReq := httptest.NewRequest(http.MethodPost, "/idlix-cookies", bytes.NewReader(body))
+	setReq.Header.Set("Content-Type", "application/json")
+	setRec := httptest.NewRecorder()
+	r.ServeHTTP(setRec, setReq)
+	if setRec.Code != http.StatusOK {
+		t.Fatalf("POST /idlix-cookies status = %d, want 200", setRec.Code)
+	}
+
+	// Verify configured (without leaking raw cookie string)
+	rec2 := httptest.NewRecorder()
+	r.ServeHTTP(rec2, httptest.NewRequest(http.MethodGet, "/idlix-cookies", nil))
+	if err := json.Unmarshal(rec2.Body.Bytes(), &st); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if !st.Configured || st.Length == 0 {
+		t.Fatalf("expected configured=true, got %+v", st)
+	}
+	if bytes.Contains(rec2.Body.Bytes(), []byte("abc123")) {
+		t.Fatalf("status response must not expose raw cookie values")
+	}
+
+	// Clear cookies
+	delRec := httptest.NewRecorder()
+	r.ServeHTTP(delRec, httptest.NewRequest(http.MethodDelete, "/idlix-cookies", nil))
+	if delRec.Code != http.StatusOK {
+		t.Fatalf("DELETE /idlix-cookies status = %d, want 200", delRec.Code)
+	}
+
+	rec3 := httptest.NewRecorder()
+	r.ServeHTTP(rec3, httptest.NewRequest(http.MethodGet, "/idlix-cookies", nil))
+	_ = json.Unmarshal(rec3.Body.Bytes(), &st)
+	if st.Configured {
+		t.Fatalf("expected configured=false after clear")
+	}
+}

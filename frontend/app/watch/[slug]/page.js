@@ -111,10 +111,16 @@ export default function WatchPage() {
             break;
           } catch (err) {
             lastErr = err;
-            if (err.status === 502 && attempt < 3) {
+            const isVerificationRequired = err?.message?.includes('VERIFICATION_REQUIRED');
+            if (err.status === 502 && !isVerificationRequired && attempt < 3) {
               // Upstream sedang sibuk, tunggu dan coba lagi
               await new Promise(r => setTimeout(r, 3000 * attempt));
               continue;
+            }
+            if (isVerificationRequired) {
+              throw new Error(
+                'Sumber video memerlukan verifikasi sesi IDLIX (VERIFICATION_REQUIRED). Silakan perbarui cookie sesi di halaman /admin.'
+              );
             }
             throw err;
           }

@@ -82,8 +82,23 @@ func (r *Resolver) setCacheLocked(key string, entry idlixStreamEntry) {
 func (r *Resolver) SetPremiumCookies(cookieString string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.premiumCookies = cookieString
-	log.Printf("[IDLIX] Premium cookies configured (length: %d chars)", len(cookieString))
+	r.premiumCookies = strings.TrimSpace(cookieString)
+	log.Printf("[IDLIX] Premium cookies configured (length: %d chars)", len(r.premiumCookies))
+}
+
+// GetCookiesStatus reports whether session/premium cookies are configured without exposing raw values.
+func (r *Resolver) GetCookiesStatus() (bool, int) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.premiumCookies != "", len(r.premiumCookies)
+}
+
+// ClearPremiumCookies removes stored IDLIX session/premium cookies.
+func (r *Resolver) ClearPremiumCookies() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.premiumCookies = ""
+	log.Printf("[IDLIX] Premium cookies cleared")
 }
 
 type idlixMovieMeta struct {

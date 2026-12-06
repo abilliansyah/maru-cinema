@@ -184,6 +184,11 @@ export default function AdminPage() {
   const [adding, setAdding] = useState(false);
   const [busyUrl, setBusyUrl] = useState(null);
 
+  const [cookiesConfigured, setCookiesConfigured] = useState(false);
+  const [cookiesLength, setCookiesLength] = useState(0);
+  const [cookieInput, setCookieInput] = useState('');
+  const [savingCookies, setSavingCookies] = useState(false);
+
   const [feedback, setFeedback] = useState(null);
 
   const applyMirrorData = useCallback((data) => {
@@ -206,6 +211,12 @@ export default function AdminPage() {
         if (cancelled) return;
         setAdminKey(saved);
         applyMirrorData(data);
+        return admin.getCookiesStatus(saved).catch(() => null);
+      })
+      .then((cookieStatus) => {
+        if (cancelled || !cookieStatus) return;
+        setCookiesConfigured(Boolean(cookieStatus.configured));
+        setCookiesLength(cookieStatus.length || 0);
       })
       .catch((err) => {
         if (cancelled) return;
@@ -229,6 +240,14 @@ export default function AdminPage() {
     setAdminKey(key);
     setGateError(null);
     applyMirrorData(initialData);
+    admin
+      .getCookiesStatus(key)
+      .then((cookieStatus) => {
+        if (!cookieStatus) return;
+        setCookiesConfigured(Boolean(cookieStatus.configured));
+        setCookiesLength(cookieStatus.length || 0);
+      })
+      .catch(() => {});
   };
 
   const handleLogout = () => {
@@ -312,6 +331,53 @@ export default function AdminPage() {
     }
   };
 
+  const handleSaveCookies = async (e) => {
+    e.preventDefault();
+    const trimmed = cookieInput.trim();
+    if (!trimmed) {
+      setFeedback({ type: 'error', message: 'Cookie string tidak boleh kosong.' });
+      return;
+    }
+
+    try {
+      setSavingCookies(true);
+      setFeedback(null);
+      await admin.setCookies(adminKey, trimmed);
+      const st = await admin.getCookiesStatus(adminKey);
+      setCookiesConfigured(Boolean(st.configured));
+      setCookiesLength(st.length || 0);
+      setCookieInput('');
+      setFeedback({
+        type: 'success',
+        message: 'Cookie sesi IDLIX berhasil disimpan dan langsung aktif untuk playback.',
+      });
+    } catch (err) {
+      if (!handleAuthError(err)) {
+        setFeedback({ type: 'error', message: err.message || 'Gagal menyimpan cookie IDLIX.' });
+      }
+    } finally {
+      setSavingCookies(false);
+    }
+  };
+
+  const handleClearCookies = async () => {
+    try {
+      setSavingCookies(true);
+      setFeedback(null);
+      await admin.clearCookies(adminKey);
+      setCookiesConfigured(false);
+      setCookiesLength(0);
+      setCookieInput('');
+      setFeedback({ type: 'success', message: 'Cookie sesi IDLIX berhasil dihapus.' });
+    } catch (err) {
+      if (!handleAuthError(err)) {
+        setFeedback({ type: 'error', message: err.message || 'Gagal menghapus cookie IDLIX.' });
+      }
+    } finally {
+      setSavingCookies(false);
+    }
+  };
+
   const handleDelete = async (url) => {
     try {
       setBusyUrl(url);
@@ -325,6 +391,53 @@ export default function AdminPage() {
       }
     } finally {
       setBusyUrl(null);
+    }
+  };
+
+  const handleSaveCookies = async (e) => {
+    e.preventDefault();
+    const trimmed = cookieInput.trim();
+    if (!trimmed) {
+      setFeedback({ type: 'error', message: 'Cookie string tidak boleh kosong.' });
+      return;
+    }
+
+    try {
+      setSavingCookies(true);
+      setFeedback(null);
+      await admin.setCookies(adminKey, trimmed);
+      const st = await admin.getCookiesStatus(adminKey);
+      setCookiesConfigured(Boolean(st.configured));
+      setCookiesLength(st.length || 0);
+      setCookieInput('');
+      setFeedback({
+        type: 'success',
+        message: 'Cookie sesi IDLIX berhasil disimpan dan langsung aktif untuk playback.',
+      });
+    } catch (err) {
+      if (!handleAuthError(err)) {
+        setFeedback({ type: 'error', message: err.message || 'Gagal menyimpan cookie IDLIX.' });
+      }
+    } finally {
+      setSavingCookies(false);
+    }
+  };
+
+  const handleClearCookies = async () => {
+    try {
+      setSavingCookies(true);
+      setFeedback(null);
+      await admin.clearCookies(adminKey);
+      setCookiesConfigured(false);
+      setCookiesLength(0);
+      setCookieInput('');
+      setFeedback({ type: 'success', message: 'Cookie sesi IDLIX berhasil dihapus.' });
+    } catch (err) {
+      if (!handleAuthError(err)) {
+        setFeedback({ type: 'error', message: err.message || 'Gagal menghapus cookie IDLIX.' });
+      }
+    } finally {
+      setSavingCookies(false);
     }
   };
 
@@ -532,6 +645,72 @@ export default function AdminPage() {
                 </table>
               </div>
             )}
+          </section>
+
+          {/* Session / Premium Cookies Management */}
+          <section className="bg-[#0c0d12] border border-white/[0.08] rounded-xl p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-semibold text-white flex items-center gap-2">
+                  <Key weight="duotone" className="w-4 h-4 text-rose-500" />
+                  Cookie Sesi IDLIX (Verifikasi / Premium)
+                </h2>
+                <p className="text-xs text-slate-400 mt-1">
+                  Digunakan jika upstream IDLIX meminta <code className="text-slate-300">VERIFICATION_REQUIRED</code> atau untuk stream 1080p.
+                </p>
+              </div>
+              <span
+                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-semibold ${
+                  cookiesConfigured
+                    ? 'bg-emerald-950/60 border-emerald-700/50 text-emerald-400'
+                    : 'bg-zinc-800 border-white/[0.08] text-slate-400'
+                }`}
+              >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    cookiesConfigured ? 'bg-emerald-400' : 'bg-slate-400'
+                  }`}
+                />
+                {cookiesConfigured ? `Terkonfigurasi (${cookiesLength} chars)` : 'Belum Diatur'}
+              </span>
+            </div>
+
+            <div className="rounded-lg bg-zinc-900/70 border border-white/[0.06] p-3 text-xs text-slate-400 space-y-1">
+              <p className="text-slate-300 font-medium">Cara mengambil cookie dari browser:</p>
+              <p>1. Buka mirror aktif (<span className="font-mono text-slate-300">{activeMirror || 'https://z3.idlixku.com'}</span>) di browser Anda dan putar 1 video sampai verifikasi selesai.</p>
+              <p>2. Buka DevTools (<code className="text-slate-300">F12</code>) → tab Network → salin nilai header <code className="text-slate-300">Cookie</code> dari request ke domain tersebut, lalu tempel di bawah.</p>
+            </div>
+
+            <form onSubmit={handleSaveCookies} className="space-y-3">
+              <textarea
+                rows={3}
+                value={cookieInput}
+                onChange={(e) => setCookieInput(e.target.value)}
+                placeholder="cookie1=value1; cookie2=value2; cf_clearance=..."
+                className="w-full px-3.5 py-2.5 bg-zinc-900/90 border border-white/[0.08] rounded-lg text-white placeholder-slate-500 text-xs font-mono focus:outline-none focus:border-rose-500 transition-colors"
+              />
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="submit"
+                  disabled={savingCookies}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-sm font-semibold transition-colors disabled:opacity-50"
+                >
+                  <Key weight="bold" className="w-4 h-4" />
+                  {savingCookies ? 'Menyimpan...' : 'Simpan Cookie'}
+                </button>
+                {cookiesConfigured && (
+                  <button
+                    type="button"
+                    onClick={handleClearCookies}
+                    disabled={savingCookies}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-red-950/40 hover:bg-red-900/60 border border-red-800/40 text-red-400 text-sm font-medium transition-colors disabled:opacity-50"
+                  >
+                    <Trash weight="bold" className="w-4 h-4" />
+                    Hapus Cookie
+                  </button>
+                )}
+              </div>
+            </form>
           </section>
         </div>
       </main>
