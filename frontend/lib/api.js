@@ -250,4 +250,46 @@ export const watchlist = {
   },
 };
 
+/**
+ * Admin API
+ */
+export const admin = {
+  async getMirrors(adminKey) {
+    return fetchAPI('/admin/idlix-mirrors', {
+      headers: { 'X-Admin-Key': adminKey },
+    });
+  },
+
+  async discoverMirrors(adminKey) {
+    return fetchAPI('/admin/idlix-mirrors/discover', {
+      method: 'POST',
+      headers: { 'X-Admin-Key': adminKey },
+    });
+  },
+
+  async setMirror(adminKey, mirror) {
+    return fetchAPI('/admin/idlix-mirrors/set', {
+      method: 'POST',
+      headers: { 'X-Admin-Key': adminKey },
+      body: JSON.stringify({ mirror }),
+    });
+  },
+
+  async addMirror(adminKey, mirror, activate = true) {
+    return fetchAPI('/admin/idlix-mirrors/add', {
+      method: 'POST',
+      headers: { 'X-Admin-Key': adminKey },
+      body: JSON.stringify({ mirror, activate }),
+    });
+  },
+
+  async deleteMirror(adminKey, mirror) {
+    return fetchAPI('/admin/idlix-mirrors', {
+      method: 'DELETE',
+      headers: { 'X-Admin-Key': adminKey },
+      body: JSON.stringify({ mirror }),
+    });
+  },
+};
+
 export { APIError };
