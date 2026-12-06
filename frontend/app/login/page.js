@@ -1,12 +1,12 @@
 'use client';
 
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { EnvelopeSimple, Lock, Eye, EyeSlash, ArrowLeft } from '@phosphor-icons/react';
 import { useAuth } from '@/hooks/useAuth';
 
-export default function LoginPage() {
+function LoginContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { login } = useAuth();
@@ -157,5 +157,19 @@ export default function LoginPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-[#07080b] flex items-center justify-center p-4">
+          <div className="w-full max-w-sm h-96 bg-[#0c0d12] border border-white/[0.08] rounded-2xl animate-pulse" />
+        </div>
+      }
+    >
+      <LoginContent />
+    </Suspense>
   );
 }

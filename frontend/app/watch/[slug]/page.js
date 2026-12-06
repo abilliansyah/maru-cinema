@@ -19,7 +19,7 @@ import {
   PictureInPicture,
 } from '@phosphor-icons/react';
 import Hls from 'hls.js';
-import { catalog, playback } from '@/lib/api';
+import { catalog, playback, history } from '@/lib/api';
 import { useAuth } from '@/hooks/useAuth';
 
 export default function WatchPage() {
@@ -30,6 +30,8 @@ export default function WatchPage() {
   const containerRef = useRef(null);
   const hlsRef = useRef(null);
   const controlsTimeoutRef = useRef(null);
+  const savedProgressRef = useRef(0);
+  const hasRestoredProgressRef = useRef(false);
 
   // Film & Stream States
   const [film, setFilm] = useState(null);
@@ -396,9 +398,28 @@ export default function WatchPage() {
     }
   };
 
+  const tryRestoreProgress = useCallback(() => {
+    const video = videoRef.current;
+    const saved = savedProgressRef.current;
+    if (
+      !video ||
+      hasRestoredProgressRef.current ||
+      video.readyState < 1 ||
+      saved <= 5
+    ) {
+      return;
+    }
+    const videoDuration = video.duration || 0;
+    if (videoDuration > 0 && saved < videoDuration - 10) {
+      video.currentTime = saved;
+      hasRestoredProgressRef.current = true;
+    }
+  }, []);
+
   const handleLoadedMetadata = () => {
     if (videoRef.current) {
       setDuration(videoRef.current.duration || 0);
+      tryRestoreProgress();
       if (videoRef.current.videoHeight > 0) {
         setActiveHeight(videoRef.current.videoHeight);
       }
@@ -407,6 +428,60 @@ export default function WatchPage() {
       }, 300);
     }
   };
+
+  // Load saved watch history progress for this film
+  useEffect(() => {
+    if (!isAuthenticated || !film) return;
+    let active = true;
+    hasRestoredProgressRef.current = false;
+    savedProgressRef.current = 0;
+
+    history
+      .list(20)
+      .then((items) => {
+        if (!active || !Array.isArray(items)) return;
+        const match = items.find(
+          (item) => item.media_type === 'film' && item.media_slug === params.slug
+        );
+        if (!match || !match.progress_seconds) return;
+        savedProgressRef.current = match.progress_seconds;
+        tryRestoreProgress();
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
+  }, [isAuthenticated, film, params.slug, tryRestoreProgress]);
+
+  // Periodically record playback progress while playing, and on pause/cleanup
+  const reportProgress = useCallback(() => {
+    const video = videoRef.current;
+    if (!isAuthenticated || !film || !video) return;
+    const progressSec = Math.floor(video.currentTime || 0);
+    const durationSec = Math.floor(video.duration || 0);
+    if (progressSec <= 5) return;
+
+    history
+      .record({
+        media_type: 'film',
+        media_slug: params.slug,
+        title: film.title || '',
+        poster_url: film.poster_url || '',
+        progress_seconds: progressSec,
+        duration_seconds: durationSec,
+      })
+      .catch(() => {});
+  }, [isAuthenticated, film, params.slug]);
+
+  useEffect(() => {
+    if (!playing) return;
+    const interval = setInterval(reportProgress, 15000);
+    return () => {
+      clearInterval(interval);
+      reportProgress();
+    };
+  }, [playing, reportProgress]);
 
   const handleVideoResize = () => {
     if (videoRef.current && videoRef.current.videoHeight > 0) {

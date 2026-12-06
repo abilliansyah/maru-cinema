@@ -16,16 +16,18 @@ function getStableRating(slug = '') {
 
 export default function FilmCard({ film }) {
   if (!film) return null;
-  const { slug, title, poster_url, poster_path, release_year, rating, vote_average, genres = [] } = film;
+  const { slug, title, poster_url, poster_path, release_year, rating, vote_average, genres = [], type } = film;
 
   const poster = poster_url || poster_path;
   const rawScore = parseFloat(rating || vote_average);
   const displayScore = rawScore > 0 ? rawScore.toFixed(1) : getStableRating(slug);
   const genreList = Array.isArray(genres) ? genres : [];
+  const isSeries = type === 'series';
+  const detailHref = isSeries ? `/series/${slug}` : `/film/${slug}`;
 
   return (
     <Link
-      href={`/film/${slug}`}
+      href={detailHref}
       className="group/card relative block overflow-hidden bg-zinc-900/50 rounded-lg border border-white/[0.08] cursor-pointer
                  transition-all duration-300 hover:scale-[1.03] hover:border-rose-500/50 hover:shadow-2xl hover:shadow-rose-950/40 hover:z-10
                  focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
@@ -65,6 +67,13 @@ export default function FilmCard({ film }) {
             {release_year}
           </span>
         )}
+
+        {/* Serial TV badge */}
+        {isSeries && (
+          <span className="absolute bottom-3 left-3 px-2 py-0.5 rounded-md bg-black/85 backdrop-blur-sm text-[10px] font-bold tracking-wider uppercase text-indigo-300 border border-indigo-400/30 shadow-lg">
+            SERIAL TV
+          </span>
+        )}
       </div>
 
       {/* Title & metadata below poster */}
@@ -73,7 +82,9 @@ export default function FilmCard({ film }) {
           {title}
         </h3>
         <p className="text-slate-400 text-xs mt-1.5 flex items-center gap-1.5 truncate">
-          <span className="text-rose-400 font-medium">Film</span>
+          <span className={isSeries ? 'text-indigo-400 font-medium' : 'text-rose-400 font-medium'}>
+            {isSeries ? 'Serial TV' : 'Film'}
+          </span>
           {genreList.length > 0 && (
             <>
               <span className="text-slate-600">•</span>

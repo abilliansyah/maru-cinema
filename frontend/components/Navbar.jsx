@@ -9,7 +9,7 @@ import {
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
-import { useFilmSearch } from '@/hooks/useFilms';
+import { catalog, series as seriesApi, mergeSearchResults } from '@/lib/api';
 
 // Helper highlight matching text in title
 function highlightMatch(text, query) {
@@ -48,7 +48,40 @@ export default function Navbar() {
   const [scrolled,       setScrolled]       = useState(false);
   const searchContainerRef = useRef(null);
 
-  const { films: searchResults, loading: searchLoading } = useFilmSearch(searchQuery);
+  const [searchResults, setSearchResults] = useState([]);
+  const [searchLoading, setSearchLoading] = useState(false);
+
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (q.length < 2) {
+      setSearchResults([]);
+      setSearchLoading(false);
+      return;
+    }
+
+    let mounted = true;
+    const timeoutId = setTimeout(async () => {
+      try {
+        setSearchLoading(true);
+        const [filmRes, seriesRes] = await Promise.all([
+          catalog.search(q).catch(() => []),
+          seriesApi.list({ q, limit: 5 }).catch(() => []),
+        ]);
+
+        if (!mounted) return;
+        setSearchResults(mergeSearchResults(filmRes, seriesRes, q));
+      } finally {
+        if (mounted) {
+          setSearchLoading(false);
+        }
+      }
+    }, 180);
+
+    return () => {
+      mounted = false;
+      clearTimeout(timeoutId);
+    };
+  }, [searchQuery]);
 
   // Top predicted title from search results
   const topMatch = searchResults && searchResults.length > 0 ? searchResults[0] : null;
@@ -289,13 +322,13 @@ export default function Navbar() {
                       {searchLoading ? (
                         <div className="p-6 text-center text-slate-400 text-sm flex items-center justify-center gap-2">
                           <div className="w-4 h-4 border-2 border-rose-500 border-t-transparent rounded-full animate-spin" />
-                          Mencari prediksi film...
+                          Mencari film &amp; serial...
                         </div>
                       ) : searchResults.length > 0 ? (
                         searchResults.slice(0, 6).map((f) => (
                           <Link
-                            key={f.slug}
-                            href={`/film/${f.slug}`}
+                            key={`${f.type || 'film'}-${f.slug}`}
+                            href={f.type === 'series' ? `/series/${f.slug}` : `/film/${f.slug}`}
                             onClick={() => { setIsSearchOpen(false); setSearchQuery(''); }}
                             className="flex items-center gap-3 px-3.5 py-2.5 hover:bg-white/[0.07] transition-colors group"
                           >
@@ -317,8 +350,14 @@ export default function Navbar() {
                                   </span>
                                 )}
                                 {f.release_year > 0 && <span>{f.release_year}</span>}
-                                <span className="text-[10px] uppercase font-bold tracking-wider px-1.5 py-0.2 rounded bg-white/[0.08] text-slate-300">
-                                  Film
+                                <span
+                                  className={`text-[10px] uppercase font-bold tracking-wider px-1.5 py-0.5 rounded ${
+                                    f.type === 'series'
+                                      ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-400/30'
+                                      : 'bg-white/[0.08] text-slate-300'
+                                  }`}
+                                >
+                                  {f.type === 'series' ? 'SERIAL' : 'FILM'}
                                 </span>
                               </div>
                             </div>
@@ -326,7 +365,7 @@ export default function Navbar() {
                         ))
                       ) : (
                         <div className="p-6 text-center text-slate-400 text-sm">
-                          Tidak ada film dengan kata kunci &ldquo;{searchQuery}&rdquo;
+                          Tidak ada film atau serial dengan kata kunci &ldquo;{searchQuery}&rdquo;
                         </div>
                       )}
                     </div>

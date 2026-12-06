@@ -20,7 +20,18 @@ import (
 	"github.com/abilliansyah/film-api/internal/domain"
 )
 
-const maxCacheEntries = 1000
+const (
+	maxCacheEntries        = 1000
+	idlixCookiesSettingKey = "idlix_cookies"
+	cookieStoreTimeout     = 3 * time.Second
+)
+
+// CookiePersistence abstracts persistent key-value storage for IDLIX session cookies.
+type CookiePersistence interface {
+	GetSetting(ctx context.Context, key string) (string, error)
+	SetSetting(ctx context.Context, key, val string) error
+	DeleteSetting(ctx context.Context, key string) error
+}
 
 // idlixStreamEntry stores active streaming URLs with expiration.
 type idlixStreamEntry struct {
@@ -36,15 +47,37 @@ type Resolver struct {
 	inflight       map[string]chan struct{}
 	premiumCookies string
 	mirrors        *MirrorManager
+	store          CookiePersistence
 }
 
-// NewResolver constructs a new IDLIX stream resolver.
+// NewResolver constructs a new IDLIX stream resolver without persistent cookie storage.
 func NewResolver(mirrors *MirrorManager) *Resolver {
-	return &Resolver{
+	return NewResolverWithStore(mirrors, nil)
+}
+
+// NewResolverWithStore constructs a new IDLIX stream resolver and loads persisted cookies if store is non-nil.
+func NewResolverWithStore(mirrors *MirrorManager, store CookiePersistence) *Resolver {
+	r := &Resolver{
 		cache:    make(map[string]idlixStreamEntry),
 		inflight: make(map[string]chan struct{}),
 		mirrors:  mirrors,
+		store:    store,
 	}
+
+	if store != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), cookieStoreTimeout)
+		defer cancel()
+
+		val, err := store.GetSetting(ctx, idlixCookiesSettingKey)
+		if err != nil {
+			log.Printf("[IDLIX] Warning: failed to load persisted cookies: %v", err)
+		} else if trimmed := strings.TrimSpace(val); trimmed != "" {
+			r.premiumCookies = trimmed
+			log.Printf("[IDLIX] Loaded persisted cookies (length: %d chars)", len(trimmed))
+		}
+	}
+
+	return r
 }
 
 func (r *Resolver) pruneExpiredCacheLocked(now time.Time) {
@@ -80,10 +113,21 @@ func (r *Resolver) setCacheLocked(key string, entry idlixStreamEntry) {
 // SetPremiumCookies sets IDLIX Premium authentication cookies for 1080p streams.
 // Cookie format: "cookie1=value1; cookie2=value2; cookie3=value3"
 func (r *Resolver) SetPremiumCookies(cookieString string) {
+	trimmed := strings.TrimSpace(cookieString)
+
 	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.premiumCookies = strings.TrimSpace(cookieString)
-	log.Printf("[IDLIX] Premium cookies configured (length: %d chars)", len(r.premiumCookies))
+	r.premiumCookies = trimmed
+	r.mu.Unlock()
+
+	log.Printf("[IDLIX] Premium cookies configured (length: %d chars)", len(trimmed))
+
+	if r.store != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), cookieStoreTimeout)
+		defer cancel()
+		if err := r.store.SetSetting(ctx, idlixCookiesSettingKey, trimmed); err != nil {
+			log.Printf("[IDLIX] Warning: failed to persist cookies: %v", err)
+		}
+	}
 }
 
 // GetCookiesStatus reports whether session/premium cookies are configured without exposing raw values.
@@ -96,9 +140,18 @@ func (r *Resolver) GetCookiesStatus() (bool, int) {
 // ClearPremiumCookies removes stored IDLIX session/premium cookies.
 func (r *Resolver) ClearPremiumCookies() {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	r.premiumCookies = ""
+	r.mu.Unlock()
+
 	log.Printf("[IDLIX] Premium cookies cleared")
+
+	if r.store != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), cookieStoreTimeout)
+		defer cancel()
+		if err := r.store.DeleteSetting(ctx, idlixCookiesSettingKey); err != nil {
+			log.Printf("[IDLIX] Warning: failed to delete persisted cookies: %v", err)
+		}
+	}
 }
 
 type idlixMovieMeta struct {

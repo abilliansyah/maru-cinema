@@ -1,11 +1,11 @@
 'use client';
 
-import { useEffect, useState, useRef } from 'react';
+import { Suspense, useEffect, useState, useRef } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import FilmCard from '@/components/FilmCard';
-import { catalog } from '@/lib/api';
+import { catalog, series as seriesApi, mergeSearchResults } from '@/lib/api';
 import { MagnifyingGlass, ArrowRight, X } from '@phosphor-icons/react';
 
 // ── Skeleton card ─────────────────────────────────────────────────────────────
@@ -59,7 +59,7 @@ function EmptyState({ query, onSuggestClick }) {
   );
 }
 
-export default function SearchPage() {
+function SearchContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const initialQuery = searchParams.get('q')?.trim() || '';
@@ -88,9 +88,15 @@ export default function SearchPage() {
 
     setLoading(true);
     setError('');
-    catalog.search(query)
-      .then((data) => { if (active) setFilms(data || []); })
-      .catch((err) => { if (active) setError(err.message || 'Gagal mencari film.'); })
+    Promise.all([
+      catalog.search(query),
+      seriesApi.list({ q: query, limit: 20 }).catch(() => []),
+    ])
+      .then(([filmRes, seriesRes]) => {
+        if (!active) return;
+        setFilms(mergeSearchResults(filmRes, seriesRes, query));
+      })
+      .catch((err) => { if (active) setError(err.message || 'Gagal mencari film & serial.'); })
       .finally(() => { if (active) setLoading(false); });
 
     return () => { active = false; };
@@ -169,7 +175,7 @@ export default function SearchPage() {
                 </h1>
                 {hasResults && (
                   <span className="px-3.5 py-1 rounded-full bg-zinc-900/90 border border-white/[0.08] text-xs font-semibold text-slate-300">
-                    {films.length} film ditemukan
+                    {films.length} hasil Film &amp; Serial TV ditemukan
                   </span>
                 )}
               </div>
@@ -223,7 +229,7 @@ export default function SearchPage() {
           {hasResults && (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 sm:gap-4">
               {films.map((film) => (
-                <FilmCard key={film.slug} film={film} />
+                <FilmCard key={`${film.type || 'film'}-${film.slug}`} film={film} />
               ))}
             </div>
           )}
@@ -235,5 +241,27 @@ export default function SearchPage() {
       </main>
       <Footer />
     </>
+  );
+}
+
+export default function SearchPage() {
+  return (
+    <Suspense
+      fallback={
+        <>
+          <Navbar />
+          <main className="min-h-screen bg-[#07080b] pb-20 pt-20">
+            <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10">
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 sm:gap-4 pt-16">
+                {Array.from({ length: 12 }).map((_, i) => <SkeletonCard key={i} />)}
+              </div>
+            </div>
+          </main>
+          <Footer />
+        </>
+      }
+    >
+      <SearchContent />
+    </Suspense>
   );
 }

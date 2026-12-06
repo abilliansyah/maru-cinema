@@ -15,6 +15,30 @@ class APIError extends Error {
 }
 
 /**
+ * Safely checks whether a JWT token is expired based on its `exp` claim.
+ * Returns false if the token is malformed or unparseable.
+ */
+function isTokenExpired(token) {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3) return false;
+    let base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const pad = base64.length % 4;
+    if (pad) {
+      base64 += '='.repeat(4 - pad);
+    }
+    const jsonStr =
+      typeof atob === 'function'
+        ? atob(base64)
+        : Buffer.from(base64, 'base64').toString('utf8');
+    const payload = JSON.parse(jsonStr);
+    return typeof payload.exp === 'number' && payload.exp * 1000 <= Date.now();
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Generic fetch wrapper with error handling.
  */
 async function fetchAPI(endpoint, options = {}) {
@@ -40,7 +64,16 @@ async function fetchAPI(endpoint, options = {}) {
 
   try {
     const response = await fetch(url, config);
-    
+
+    if (typeof window !== 'undefined' && response.status === 401 && !endpoint.startsWith('/auth/')) {
+      localStorage.removeItem('auth_token');
+      window.dispatchEvent(new Event('auth:unauthorized'));
+    }
+
+    if (response.status === 204) {
+      return null;
+    }
+
     // Handle non-JSON responses
     const contentType = response.headers.get('content-type');
     if (!contentType || !contentType.includes('application/json')) {
@@ -119,7 +152,13 @@ export const auth = {
 
   isAuthenticated() {
     if (typeof window === 'undefined') return false;
-    return !!localStorage.getItem('auth_token');
+    const token = localStorage.getItem('auth_token');
+    if (!token) return false;
+    if (isTokenExpired(token)) {
+      localStorage.removeItem('auth_token');
+      return false;
+    }
+    return true;
   },
 };
 
@@ -248,6 +287,22 @@ export const watchlist = {
       method: 'DELETE',
     });
   },
+
+  async listSeries() {
+    return fetchAPI('/watchlist/series');
+  },
+
+  async addSeries(seriesSlug) {
+    return fetchAPI(`/watchlist/series/${seriesSlug}`, {
+      method: 'POST',
+    });
+  },
+
+  async removeSeries(seriesSlug) {
+    return fetchAPI(`/watchlist/series/${seriesSlug}`, {
+      method: 'DELETE',
+    });
+  },
 };
 
 /**
@@ -309,6 +364,75 @@ export const admin = {
     return fetchAPI('/admin/idlix-cookies', {
       method: 'DELETE',
       headers: { 'X-Admin-Key': adminKey },
+    });
+  },
+};
+
+/**
+ * Normalizes and interleaves film and series search results so TV series are
+ * not crowded out in top-N previews while preserving prefix-match priority.
+ */
+export function mergeSearchResults(filmRes, seriesRes, query = '') {
+  const filmItems = (Array.isArray(filmRes) ? filmRes : []).map((f) => ({
+    ...f,
+    type: 'film',
+  }));
+  const rawSeries = Array.isArray(seriesRes) ? seriesRes : seriesRes?.series || [];
+  const seriesItems = rawSeries.map((s) => ({
+    ...s,
+    type: 'series',
+    poster_url: s.poster_path || s.poster_url,
+    release_year: s.first_air_year || s.release_year,
+  }));
+
+  const normalizedQuery = String(query || '').trim().toLowerCase();
+  if (normalizedQuery) {
+    const byPrefix = (a, b) => {
+      const aMatch = (a.title || '').toLowerCase().startsWith(normalizedQuery) ? 1 : 0;
+      const bMatch = (b.title || '').toLowerCase().startsWith(normalizedQuery) ? 1 : 0;
+      return bMatch - aMatch;
+    };
+    filmItems.sort(byPrefix);
+    seriesItems.sort(byPrefix);
+  }
+
+  const filmPrefixMatch =
+    normalizedQuery &&
+    filmItems.length > 0 &&
+    (filmItems[0].title || '').toLowerCase().startsWith(normalizedQuery);
+  const seriesPrefixMatch =
+    normalizedQuery &&
+    seriesItems.length > 0 &&
+    (seriesItems[0].title || '').toLowerCase().startsWith(normalizedQuery);
+
+  const first = !filmPrefixMatch && seriesPrefixMatch ? seriesItems : filmItems;
+  const second = first === seriesItems ? filmItems : seriesItems;
+
+  const merged = [];
+  const maxLen = Math.max(first.length, second.length);
+  for (let i = 0; i < maxLen; i++) {
+    if (i < first.length) merged.push(first[i]);
+    if (i < second.length) merged.push(second[i]);
+  }
+  return merged;
+}
+
+export const history = {
+  async list(limit = 12) {
+    return fetchAPI(`/history?limit=${encodeURIComponent(limit)}`);
+  },
+
+  async record({ media_type, media_slug, title, poster_url, progress_seconds, duration_seconds }) {
+    return fetchAPI('/history', {
+      method: 'POST',
+      body: JSON.stringify({
+        media_type,
+        media_slug,
+        title,
+        poster_url,
+        progress_seconds,
+        duration_seconds,
+      }),
     });
   },
 };
