@@ -51,9 +51,28 @@ type RawMovie struct {
 	Genres      any    `json:"genres"`
 }
 
+const defaultIDLIXBaseURL = "https://z3.idlixku.com"
+
+// resolveIngestBaseURL resolves the IDLIX base mirror URL from the -mirror flag,
+// the first entry in IDLIX_MIRRORS, or the default mirror fallback.
+func resolveIngestBaseURL(flagVal string) string {
+	if trimmed := strings.TrimRight(strings.TrimSpace(flagVal), "/"); trimmed != "" {
+		return trimmed
+	}
+	if env := os.Getenv("IDLIX_MIRRORS"); env != "" {
+		for _, entry := range strings.Split(env, ",") {
+			if trimmed := strings.TrimRight(strings.TrimSpace(entry), "/"); trimmed != "" {
+				return trimmed
+			}
+		}
+	}
+	return defaultIDLIXBaseURL
+}
+
 func main() {
 	filePath := flag.String("file", "", "Path to local JSON file containing movies")
 	apiURL := flag.String("url", "", "URL to external movies API or IDLIX source")
+	mirrorFlag := flag.String("mirror", "", "Override IDLIX base mirror URL")
 	limitFlag := flag.Int("limit", 0, "Maximum number of movies to ingest (0 = all in specified pages)")
 	pagesFlag := flag.Int("pages", 0, "Number of pages to ingest (0 = all remaining pages until last page)")
 	startPageFlag := flag.Int("start-page", 1, "Page number to start ingestion from (default 1)")
@@ -63,10 +82,12 @@ func main() {
 	seriesFlag := flag.Bool("series", false, "Ingest TV Series directly from IDLIX Series Catalog")
 	flag.Parse()
 
+	baseURL := resolveIngestBaseURL(*mirrorFlag)
+
 	if *seriesFlag && *apiURL == "" {
-		*apiURL = "https://z3.idlixku.com/series"
+		*apiURL = baseURL + "/series"
 	} else if *idlixFlag && *apiURL == "" {
-		*apiURL = "https://z3.idlixku.com/movie"
+		*apiURL = baseURL + "/movie"
 	}
 
 	if *filePath == "" && *apiURL == "" {
@@ -75,13 +96,13 @@ func main() {
 		os.Exit(1)
 	}
 
-	if err := run(*filePath, *apiURL, *startPageFlag, *pagesFlag, *limitFlag, *delayFlag, *concurrencyFlag); err != nil {
+	if err := run(*filePath, *apiURL, baseURL, *startPageFlag, *pagesFlag, *limitFlag, *delayFlag, *concurrencyFlag); err != nil {
 		fmt.Fprintf(os.Stderr, "ingest error: %v\n", err)
 		os.Exit(1)
 	}
 }
 
-func run(filePath, apiURL string, startPage, pages, limit, delayMs, concurrency int) error {
+func run(filePath, apiURL, baseURL string, startPage, pages, limit, delayMs, concurrency int) error {
 	cfg, err := config.Load()
 	if err != nil {
 		return fmt.Errorf("loading config: %w", err)
@@ -105,7 +126,7 @@ func run(filePath, apiURL string, startPage, pages, limit, delayMs, concurrency 
 
 	// Route 0: IDLIX Series Mode
 	if apiURL != "" && strings.Contains(strings.ToLower(apiURL), "series") {
-		return ingestIDLIXSeries(ctx, db, startPage, pages, limit, delayMs, concurrency)
+		return ingestIDLIXSeries(ctx, db, baseURL, startPage, pages, limit, delayMs, concurrency)
 	}
 
 	// Route 1: IDLIX Web Scraper Mode
@@ -349,7 +370,7 @@ func ingestIDLIX(ctx context.Context, db *sql.DB, targetURL string, startPage, p
 							PosterURL:   poster,
 							ReleaseYear: year,
 							RuntimeMin:  runtime,
-							StreamURL:   fmt.Sprintf("https://z3.idlixku.com/api/watch/session/media?slug=%s", slug),
+							StreamURL:   fmt.Sprintf("%s/api/watch/session/media?slug=%s", baseURL, slug),
 							Licensed:    true,
 							PublishedAt: time.Now(),
 						}
@@ -518,17 +539,17 @@ func fetchCatalogSlugs(ctx context.Context, client *http.Client, catalogURL stri
 func fetchIDLIXMovie(ctx context.Context, client *http.Client, baseURL, slug string) (domain.Film, []string, error) {
 	// 1. Try native JSON detail API first (clean, fast, complete metadata)
 	apiURL := fmt.Sprintf("%s/api/movies/%s", baseURL, slug)
-	film, genres, err := fetchIDLIXMovieFromAPI(ctx, client, apiURL, slug)
+	film, genres, err := fetchIDLIXMovieFromAPI(ctx, client, baseURL, apiURL, slug)
 	if err == nil && film.Title != "" {
 		return film, genres, nil
 	}
 
 	// 2. Fallback to HTML scraping
 	detailURL := fmt.Sprintf("%s/movie/%s", baseURL, slug)
-	return fetchIDLIXMovieFromHTML(ctx, client, detailURL, slug)
+	return fetchIDLIXMovieFromHTML(ctx, client, baseURL, detailURL, slug)
 }
 
-func fetchIDLIXMovieFromAPI(ctx context.Context, client *http.Client, apiURL, slug string) (domain.Film, []string, error) {
+func fetchIDLIXMovieFromAPI(ctx context.Context, client *http.Client, baseURL, apiURL, slug string) (domain.Film, []string, error) {
 	req, err := http.NewRequestWithContext(ctx, "GET", apiURL, nil)
 	if err != nil {
 		return domain.Film{}, nil, err
@@ -605,7 +626,7 @@ func fetchIDLIXMovieFromAPI(ctx context.Context, client *http.Client, apiURL, sl
 		Synopsis:    detail.Overview,
 		PosterURL:   poster,
 		TrailerURL:  normalizeYouTubeEmbedURL(detail.TrailerURL),
-		StreamURL:   fmt.Sprintf("https://z3.idlixku.com/api/watch/session/media?slug=%s", slug),
+		StreamURL:   fmt.Sprintf("%s/api/watch/session/media?slug=%s", baseURL, slug),
 		ReleaseYear: year,
 		RuntimeMin:  runtime,
 		Licensed:    true,
@@ -615,7 +636,7 @@ func fetchIDLIXMovieFromAPI(ctx context.Context, client *http.Client, apiURL, sl
 	return film, genres, nil
 }
 
-func fetchIDLIXMovieFromHTML(ctx context.Context, client *http.Client, detailURL, fallbackSlug string) (domain.Film, []string, error) {
+func fetchIDLIXMovieFromHTML(ctx context.Context, client *http.Client, baseURL, detailURL, fallbackSlug string) (domain.Film, []string, error) {
 	req, err := http.NewRequestWithContext(ctx, "GET", detailURL, nil)
 	if err != nil {
 		return domain.Film{}, nil, fmt.Errorf("creating request: %w", err)
@@ -638,10 +659,10 @@ func fetchIDLIXMovieFromHTML(ctx context.Context, client *http.Client, detailURL
 	}
 
 	htmlStr := string(body)
-	return parseIDLIXMovieHTML(htmlStr, detailURL, fallbackSlug)
+	return parseIDLIXMovieHTML(baseURL, htmlStr, detailURL, fallbackSlug)
 }
 
-func parseIDLIXMovieHTML(htmlStr, detailURL, fallbackSlug string) (domain.Film, []string, error) {
+func parseIDLIXMovieHTML(baseURL, htmlStr, detailURL, fallbackSlug string) (domain.Film, []string, error) {
 	// Extract JSON-LD script blocks
 	reScript := regexp.MustCompile(`(?s)<script[^>]*type=["']application/ld\+json["'][^>]*>(.*?)</script>`)
 	matches := reScript.FindAllStringSubmatch(htmlStr, -1)
@@ -659,14 +680,14 @@ func parseIDLIXMovieHTML(htmlStr, detailURL, fallbackSlug string) (domain.Film, 
 		if ok {
 			// If stream URL is empty, set official IDLIX stream API URL
 			if film.StreamURL == "" {
-				film.StreamURL = fmt.Sprintf("https://z3.idlixku.com/api/watch/session/media?slug=%s", film.Slug)
+				film.StreamURL = fmt.Sprintf("%s/api/watch/session/media?slug=%s", baseURL, film.Slug)
 			}
 			return film, genres, nil
 		}
 	}
 
 	// Fallback to HTML meta tags if JSON-LD Movie object was not found
-	return parseMovieFromMetaTags(htmlStr, detailURL, fallbackSlug)
+	return parseMovieFromMetaTags(baseURL, htmlStr, detailURL, fallbackSlug)
 }
 
 func tryParseMovieSchema(scriptContent, fallbackSlug string) (domain.Film, []string, bool) {
@@ -835,7 +856,7 @@ func tryParseMovieSchema(scriptContent, fallbackSlug string) (domain.Film, []str
 	return domain.Film{}, nil, false
 }
 
-func parseMovieFromMetaTags(htmlStr, detailURL, fallbackSlug string) (domain.Film, []string, error) {
+func parseMovieFromMetaTags(baseURL, htmlStr, detailURL, fallbackSlug string) (domain.Film, []string, error) {
 	title := extractMetaContent(htmlStr, "property", "og:title")
 	if title == "" {
 		reTitle := regexp.MustCompile(`(?i)<title>(.*?)</title>`)
@@ -858,7 +879,7 @@ func parseMovieFromMetaTags(htmlStr, detailURL, fallbackSlug string) (domain.Fil
 		slug = slugify(title)
 	}
 
-	streamURL := fmt.Sprintf("https://z3.idlixku.com/api/watch/session/media?slug=%s", slug)
+	streamURL := fmt.Sprintf("%s/api/watch/session/media?slug=%s", baseURL, slug)
 
 	film := domain.Film{
 		Title:       title,
