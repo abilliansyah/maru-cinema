@@ -1,6 +1,6 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { APIError, auth, watchlist } from '../api.js';
+import { APIError, auth, watchlist, mergeSearchResults } from '../api.js';
 
 function makeJwt(payload) {
   const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
@@ -117,5 +117,62 @@ describe('auth.isAuthenticated and 401 handling', () => {
 
     assert.equal(global.localStorage.getItem('auth_token'), 'existing-token');
     assert.equal(dispatchedEvents.length, 0);
+  });
+});
+
+describe('mergeSearchResults', () => {
+  it('normalizes film and series results (array or { series } wrapper) with expected fields', () => {
+    const films = [{ slug: 'inception', title: 'Inception', poster_url: '/f.jpg', release_year: 2010 }];
+    const seriesWrapped = {
+      series: [{ slug: 'stranger-things', title: 'Stranger Things', poster_path: '/s.jpg', first_air_year: 2016 }],
+    };
+
+    const merged = mergeSearchResults(films, seriesWrapped, 'str');
+    assert.equal(merged.length, 2);
+
+    const seriesItem = merged.find((item) => item.slug === 'stranger-things');
+    assert.deepEqual(seriesItem, {
+      slug: 'stranger-things',
+      title: 'Stranger Things',
+      poster_path: '/s.jpg',
+      first_air_year: 2016,
+      type: 'series',
+      poster_url: '/s.jpg',
+      release_year: 2016,
+    });
+
+    const filmItem = merged.find((item) => item.slug === 'inception');
+    assert.equal(filmItem.type, 'film');
+  });
+
+  it('interleaves films and series so series appear in top 6 even when 6+ films match', () => {
+    const films = Array.from({ length: 8 }, (_, i) => ({
+      slug: `film-${i + 1}`,
+      title: `Film ${i + 1}`,
+    }));
+    const series = [
+      { slug: 'series-1', title: 'Series 1', poster_path: '/s1.jpg', first_air_year: 2020 },
+      { slug: 'series-2', title: 'Series 2', poster_path: '/s2.jpg', first_air_year: 2021 },
+    ];
+
+    const merged = mergeSearchResults(films, series, 'f');
+    const top6 = merged.slice(0, 6);
+    assert.equal(top6.filter((x) => x.type === 'series').length, 2);
+    assert.equal(top6.filter((x) => x.type === 'film').length, 4);
+    assert.equal(merged.length, 10);
+  });
+
+  it('prioritizes prefix-matching items first when query matches a title prefix', () => {
+    const films = [{ slug: 'the-stranger', title: 'The Stranger' }];
+    const series = [{ slug: 'stranger-things', title: 'Stranger Things', poster_path: '/s.jpg', first_air_year: 2016 }];
+
+    const merged = mergeSearchResults(films, series, 'stranger');
+    assert.equal(merged[0].slug, 'stranger-things');
+    assert.equal(merged[1].slug, 'the-stranger');
+  });
+
+  it('handles null, undefined, or non-array inputs gracefully', () => {
+    assert.deepEqual(mergeSearchResults(null, undefined), []);
+    assert.deepEqual(mergeSearchResults([], { series: [] }), []);
   });
 });

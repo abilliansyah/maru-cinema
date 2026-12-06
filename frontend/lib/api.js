@@ -348,4 +348,53 @@ export const admin = {
   },
 };
 
+/**
+ * Normalizes and interleaves film and series search results so TV series are
+ * not crowded out in top-N previews while preserving prefix-match priority.
+ */
+export function mergeSearchResults(filmRes, seriesRes, query = '') {
+  const filmItems = (Array.isArray(filmRes) ? filmRes : []).map((f) => ({
+    ...f,
+    type: 'film',
+  }));
+  const rawSeries = Array.isArray(seriesRes) ? seriesRes : seriesRes?.series || [];
+  const seriesItems = rawSeries.map((s) => ({
+    ...s,
+    type: 'series',
+    poster_url: s.poster_path || s.poster_url,
+    release_year: s.first_air_year || s.release_year,
+  }));
+
+  const normalizedQuery = String(query || '').trim().toLowerCase();
+  if (normalizedQuery) {
+    const byPrefix = (a, b) => {
+      const aMatch = (a.title || '').toLowerCase().startsWith(normalizedQuery) ? 1 : 0;
+      const bMatch = (b.title || '').toLowerCase().startsWith(normalizedQuery) ? 1 : 0;
+      return bMatch - aMatch;
+    };
+    filmItems.sort(byPrefix);
+    seriesItems.sort(byPrefix);
+  }
+
+  const filmPrefixMatch =
+    normalizedQuery &&
+    filmItems.length > 0 &&
+    (filmItems[0].title || '').toLowerCase().startsWith(normalizedQuery);
+  const seriesPrefixMatch =
+    normalizedQuery &&
+    seriesItems.length > 0 &&
+    (seriesItems[0].title || '').toLowerCase().startsWith(normalizedQuery);
+
+  const first = !filmPrefixMatch && seriesPrefixMatch ? seriesItems : filmItems;
+  const second = first === seriesItems ? filmItems : seriesItems;
+
+  const merged = [];
+  const maxLen = Math.max(first.length, second.length);
+  for (let i = 0; i < maxLen; i++) {
+    if (i < first.length) merged.push(first[i]);
+    if (i < second.length) merged.push(second[i]);
+  }
+  return merged;
+}
+
 export { APIError };

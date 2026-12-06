@@ -5,7 +5,7 @@ import { useSearchParams, useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import FilmCard from '@/components/FilmCard';
-import { catalog, series as seriesApi } from '@/lib/api';
+import { catalog, series as seriesApi, mergeSearchResults } from '@/lib/api';
 import { MagnifyingGlass, ArrowRight, X } from '@phosphor-icons/react';
 
 // ── Skeleton card ─────────────────────────────────────────────────────────────
@@ -94,18 +94,7 @@ function SearchContent() {
     ])
       .then(([filmRes, seriesRes]) => {
         if (!active) return;
-        const filmItems = (Array.isArray(filmRes) ? filmRes : []).map((f) => ({
-          ...f,
-          type: 'film',
-        }));
-        const rawSeries = Array.isArray(seriesRes) ? seriesRes : seriesRes?.series || [];
-        const seriesItems = rawSeries.map((s) => ({
-          ...s,
-          type: 'series',
-          poster_url: s.poster_path || s.poster_url,
-          release_year: s.first_air_year || s.release_year,
-        }));
-        setFilms([...filmItems, ...seriesItems]);
+        setFilms(mergeSearchResults(filmRes, seriesRes, query));
       })
       .catch((err) => { if (active) setError(err.message || 'Gagal mencari film & serial.'); })
       .finally(() => { if (active) setLoading(false); });

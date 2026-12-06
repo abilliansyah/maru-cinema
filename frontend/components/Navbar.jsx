@@ -9,7 +9,7 @@ import {
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
-import { catalog, series as seriesApi } from '@/lib/api';
+import { catalog, series as seriesApi, mergeSearchResults } from '@/lib/api';
 
 // Helper highlight matching text in title
 function highlightMatch(text, query) {
@@ -69,18 +69,7 @@ export default function Navbar() {
         ]);
 
         if (!mounted) return;
-        const filmItems = (Array.isArray(filmRes) ? filmRes : []).map((f) => ({
-          ...f,
-          type: 'film',
-        }));
-        const rawSeries = Array.isArray(seriesRes) ? seriesRes : seriesRes?.series || [];
-        const seriesItems = rawSeries.map((s) => ({
-          ...s,
-          type: 'series',
-          poster_url: s.poster_path || s.poster_url,
-          release_year: s.first_air_year || s.release_year,
-        }));
-        setSearchResults([...filmItems, ...seriesItems]);
+        setSearchResults(mergeSearchResults(filmRes, seriesRes, q));
       } finally {
         if (mounted) {
           setSearchLoading(false);
