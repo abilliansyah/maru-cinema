@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -19,9 +20,13 @@ type stubHistoryRepo struct {
 	items     []domain.WatchHistoryItem
 	upserted  []domain.WatchHistoryItem
 	lastLimit int
+	err       error
 }
 
 func (s *stubHistoryRepo) Upsert(ctx context.Context, item domain.WatchHistoryItem) error {
+	if s.err != nil {
+		return s.err
+	}
 	s.upserted = append(s.upserted, item)
 	return nil
 }
@@ -123,6 +128,32 @@ func TestHistoryHandler(t *testing.T) {
 
 		if rec.Code != http.StatusBadRequest {
 			t.Fatalf("status = %d, want %d", rec.Code, http.StatusBadRequest)
+		}
+	})
+
+	t.Run("POST /history returns 500 on repository error without leaking details", func(t *testing.T) {
+		repo := &stubHistoryRepo{err: errors.New("mysql: connection refused")}
+		h := NewHistoryHandler(service.NewHistoryService(repo))
+		r := chi.NewRouter()
+		r.Use(middleware.RequireAuth(stubTokenVerifier{userID: 42}))
+		h.Routes(r)
+
+		body := `{"media_type":"film","media_slug":"matrix","title":"The Matrix","progress_seconds":10,"duration_seconds":100}`
+		req := httptest.NewRequest(http.MethodPost, "/history", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer valid-token")
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusInternalServerError {
+			t.Fatalf("status = %d, want %d", rec.Code, http.StatusInternalServerError)
+		}
+		var resp map[string]string
+		if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
+			t.Fatalf("decode error: %v", err)
+		}
+		if resp["error"] != "could not save watch history" {
+			t.Errorf("error = %q, want %q", resp["error"], "could not save watch history")
 		}
 	})
 }

@@ -2,6 +2,8 @@ package handler
 
 import (
 	"encoding/json"
+	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
 
@@ -79,7 +81,12 @@ func (h *HistoryHandler) record(w http.ResponseWriter, r *http.Request) {
 		DurationSeconds: req.DurationSeconds,
 	})
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		if errors.Is(err, service.ErrInvalidHistoryInput) {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		slog.Error("failed to save watch history", "error", err)
+		writeError(w, http.StatusInternalServerError, "could not save watch history")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})

@@ -3,10 +3,14 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/abilliansyah/film-api/internal/domain"
 )
+
+// ErrInvalidHistoryInput is returned when watch history input fails validation.
+var ErrInvalidHistoryInput = errors.New("invalid watch history input")
 
 // HistoryService manages per-user watch history and playback progress.
 type HistoryService struct {
@@ -21,14 +25,14 @@ func NewHistoryService(repo HistoryRepository) *HistoryService {
 // RecordProgress validates and persists a user's playback progress for a film or series.
 func (s *HistoryService) RecordProgress(ctx context.Context, item domain.WatchHistoryItem) error {
 	if item.MediaType != "film" && item.MediaType != "series" {
-		return errors.New("media_type must be 'film' or 'series'")
+		return fmt.Errorf("%w: media_type must be 'film' or 'series'", ErrInvalidHistoryInput)
 	}
 	item.MediaSlug = strings.TrimSpace(item.MediaSlug)
 	if item.MediaSlug == "" {
-		return errors.New("media_slug is required")
+		return fmt.Errorf("%w: media_slug is required", ErrInvalidHistoryInput)
 	}
 	if item.ProgressSeconds < 0 || item.DurationSeconds < 0 {
-		return errors.New("progress_seconds and duration_seconds must be non-negative")
+		return fmt.Errorf("%w: progress_seconds and duration_seconds must be non-negative", ErrInvalidHistoryInput)
 	}
 	return s.repo.Upsert(ctx, item)
 }

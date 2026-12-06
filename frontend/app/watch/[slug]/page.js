@@ -398,20 +398,28 @@ export default function WatchPage() {
     }
   };
 
+  const tryRestoreProgress = useCallback(() => {
+    const video = videoRef.current;
+    const saved = savedProgressRef.current;
+    if (
+      !video ||
+      hasRestoredProgressRef.current ||
+      video.readyState < 1 ||
+      saved <= 5
+    ) {
+      return;
+    }
+    const videoDuration = video.duration || 0;
+    if (videoDuration > 0 && saved < videoDuration - 10) {
+      video.currentTime = saved;
+      hasRestoredProgressRef.current = true;
+    }
+  }, []);
+
   const handleLoadedMetadata = () => {
     if (videoRef.current) {
-      const videoDuration = videoRef.current.duration || 0;
-      setDuration(videoDuration);
-      const saved = savedProgressRef.current;
-      if (
-        !hasRestoredProgressRef.current &&
-        saved > 5 &&
-        videoDuration > 0 &&
-        saved < videoDuration - 10
-      ) {
-        videoRef.current.currentTime = saved;
-        hasRestoredProgressRef.current = true;
-      }
+      setDuration(videoRef.current.duration || 0);
+      tryRestoreProgress();
       if (videoRef.current.videoHeight > 0) {
         setActiveHeight(videoRef.current.videoHeight);
       }
@@ -437,26 +445,14 @@ export default function WatchPage() {
         );
         if (!match || !match.progress_seconds) return;
         savedProgressRef.current = match.progress_seconds;
-
-        const video = videoRef.current;
-        if (
-          video &&
-          video.readyState >= 1 &&
-          !hasRestoredProgressRef.current &&
-          match.progress_seconds > 5 &&
-          video.duration > 0 &&
-          match.progress_seconds < video.duration - 10
-        ) {
-          video.currentTime = match.progress_seconds;
-          hasRestoredProgressRef.current = true;
-        }
+        tryRestoreProgress();
       })
       .catch(() => {});
 
     return () => {
       active = false;
     };
-  }, [isAuthenticated, film, params.slug]);
+  }, [isAuthenticated, film, params.slug, tryRestoreProgress]);
 
   // Periodically record playback progress while playing, and on pause/cleanup
   const reportProgress = useCallback(() => {
