@@ -1,7 +1,9 @@
 package handler
 
 import (
+	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -14,7 +16,7 @@ import (
 
 // SeriesPlaybackResolver resolves direct stream URL for a series episode.
 type SeriesPlaybackResolver interface {
-	ResolveEpisodeStream(seriesSlug string, seasonNum, episodeNum int, episodeID string) (domain.PlaybackInfo, error)
+	ResolveEpisodeStream(ctx context.Context, seriesSlug string, seasonNum, episodeNum int, episodeID string) (domain.PlaybackInfo, error)
 }
 
 // SeriesHandler serves TV series endpoints.
@@ -44,8 +46,13 @@ func (h *SeriesHandler) seasonEpisodes(w http.ResponseWriter, r *http.Request) {
 	slug := chi.URLParam(r, "slug")
 	seasonNum := atoiDefault(chi.URLParam(r, "season"), 1)
 	eps, err := h.series.SeasonEpisodes(r.Context(), slug, seasonNum)
+	if errors.Is(err, domain.ErrSeriesNotFound) || errors.Is(err, domain.ErrSeasonNotFound) {
+		writeError(w, http.StatusNotFound, "season not found")
+		return
+	}
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		slog.Error("failed to load season episodes", "slug", slug, "season", seasonNum, "error", err)
+		writeError(w, http.StatusInternalServerError, "could not load season episodes")
 		return
 	}
 	writeJSON(w, http.StatusOK, eps)
@@ -76,7 +83,9 @@ func (h *SeriesHandler) list(w http.ResponseWriter, r *http.Request) {
 	}
 
 	total, err := h.series.Count(r.Context(), filter)
-	if err == nil {
+	if err != nil {
+		slog.Warn("failed to count series", "error", err)
+	} else {
 		w.Header().Set("X-Total-Count", strconv.Itoa(total))
 	}
 
@@ -122,7 +131,7 @@ func (h *SeriesHandler) playback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	info, err := h.resolver.ResolveEpisodeStream(slug, seasonNum, episodeNum, epID)
+	info, err := h.resolver.ResolveEpisodeStream(r.Context(), slug, seasonNum, episodeNum, epID)
 	if err != nil {
 		msg := err.Error()
 		if strings.Contains(msg, "not found") || strings.Contains(msg, "tidak ditemukan") {
