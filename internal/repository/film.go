@@ -71,7 +71,7 @@ func (s *FilmStore) ByID(ctx context.Context, id int64) (domain.Film, error) {
 }
 
 func buildFilmFilterClauses(filter service.FilmFilter) (joins string, where string, args []any) {
-	var wheres []string
+	wheres := []string{"f.licensed = 1", "f.published_at <= NOW()"}
 	if filter.GenreSlug != "" {
 		joins = `
 		JOIN film_genres fg ON fg.film_id = f.id
@@ -89,9 +89,7 @@ func buildFilmFilterClauses(filter service.FilmFilter) (joins string, where stri
 		args = append(args, filter.YearTo)
 	}
 
-	if len(wheres) > 0 {
-		where = " WHERE " + strings.Join(wheres, " AND ")
-	}
+	where = " WHERE " + strings.Join(wheres, " AND ")
 	return joins, where, args
 }
 
@@ -132,7 +130,35 @@ func (s *FilmStore) Count(ctx context.Context, filter service.FilmFilter) (int, 
 	return count, nil
 }
 
-// Search returns films whose title or synopsis matches the query with prefix and relevance ranking.
+var fulltextOperatorReplacer = strings.NewReplacer(
+	"+", " ",
+	"-", " ",
+	"<", " ",
+	">", " ",
+	"(", " ",
+	")", " ",
+	"~", " ",
+	"*", " ",
+	`"`, " ",
+	"@", " ",
+)
+
+// buildFulltextBooleanQuery sanitizes user input for MySQL FULLTEXT BOOLEAN MODE
+// by stripping boolean operators and formatting each token as +<token>*.
+func buildFulltextBooleanQuery(q string) string {
+	sanitized := fulltextOperatorReplacer.Replace(q)
+	fields := strings.Fields(sanitized)
+	if len(fields) == 0 {
+		return ""
+	}
+	tokens := make([]string, len(fields))
+	for i, f := range fields {
+		tokens[i] = "+" + f + "*"
+	}
+	return strings.Join(tokens, " ")
+}
+
+// Search returns licensed, published films whose title or synopsis matches the query with prefix and relevance ranking.
 func (s *FilmStore) Search(ctx context.Context, query string, limit int) ([]domain.Film, error) {
 	trimmed := strings.TrimSpace(query)
 	if trimmed == "" {
@@ -142,30 +168,59 @@ func (s *FilmStore) Search(ctx context.Context, query string, limit int) ([]doma
 	exact := trimmed
 	prefix := trimmed + "%"
 	wordPrefix := "% " + trimmed + "%"
-	contains := "%" + trimmed + "%"
 
-	const stmt = `
-		SELECT id, slug, title, synopsis, poster_url, trailer_url, stream_url, release_year, runtime_min, COALESCE(vote_average, 7.5), licensed, published_at
-		FROM films
-		WHERE title LIKE ? OR title LIKE ? OR title LIKE ? OR synopsis LIKE ?
-		ORDER BY 
-			CASE 
-				WHEN LOWER(title) = LOWER(?) THEN 1
-				WHEN LOWER(title) LIKE LOWER(?) THEN 2
-				WHEN LOWER(title) LIKE LOWER(?) THEN 3
-				WHEN LOWER(title) LIKE LOWER(?) THEN 4
-				ELSE 5
-			END ASC,
-			COALESCE(vote_average, 7.5) DESC,
-			release_year DESC,
-			published_at DESC
-		LIMIT ?`
-
-	rows, err := s.db.QueryContext(ctx, stmt,
-		prefix, wordPrefix, contains, contains,
-		exact, prefix, wordPrefix, contains,
-		clampLimit(limit),
+	var (
+		rows *sql.Rows
+		err  error
 	)
+
+	if ftQuery := buildFulltextBooleanQuery(trimmed); len([]rune(trimmed)) >= 3 && ftQuery != "" {
+		const stmt = `
+			SELECT id, slug, title, synopsis, poster_url, trailer_url, stream_url, release_year, runtime_min, COALESCE(vote_average, 7.5), licensed, published_at
+			FROM films
+			WHERE licensed = 1 AND published_at <= NOW()
+				AND MATCH(title, synopsis) AGAINST(? IN BOOLEAN MODE)
+			ORDER BY
+				CASE
+					WHEN title = ? THEN 1
+					WHEN title LIKE ? THEN 2
+					WHEN title LIKE ? THEN 3
+					ELSE 4
+				END ASC,
+				COALESCE(vote_average, 7.5) DESC,
+				release_year DESC,
+				published_at DESC
+			LIMIT ?`
+
+		rows, err = s.db.QueryContext(ctx, stmt,
+			ftQuery,
+			exact, prefix, wordPrefix,
+			clampLimit(limit),
+		)
+	} else {
+		const stmt = `
+			SELECT id, slug, title, synopsis, poster_url, trailer_url, stream_url, release_year, runtime_min, COALESCE(vote_average, 7.5), licensed, published_at
+			FROM films
+			WHERE licensed = 1 AND published_at <= NOW()
+				AND (title LIKE ? OR title LIKE ?)
+			ORDER BY
+				CASE
+					WHEN title = ? THEN 1
+					WHEN title LIKE ? THEN 2
+					ELSE 3
+				END ASC,
+				COALESCE(vote_average, 7.5) DESC,
+				release_year DESC,
+				published_at DESC
+			LIMIT ?`
+
+		rows, err = s.db.QueryContext(ctx, stmt,
+			prefix, wordPrefix,
+			exact, prefix,
+			clampLimit(limit),
+		)
+	}
+
 	if err != nil {
 		return nil, fmt.Errorf("searching films: %w", err)
 	}
