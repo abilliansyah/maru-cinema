@@ -58,7 +58,8 @@ func run() error {
 	mirrorMgr := idlix.NewMirrorManagerWithStore(nil, &mirrorStoreAdapter{store: mirrorStore})
 	defer mirrorMgr.Close()
 
-	idlixResolver := idlix.NewResolver(mirrorMgr)
+	settingsStore := repository.NewSettingsStore(db)
+	idlixResolver := idlix.NewResolverWithStore(mirrorMgr, settingsStore)
 	signer := newProductionSigner(idlixResolver)
 	epResolver := newSeriesEpisodeResolver(idlixResolver)
 	seriesFetcher := idlix.NewSeriesFetcher(mirrorMgr)

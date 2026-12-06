@@ -1,6 +1,8 @@
 package idlix
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -93,4 +95,121 @@ func TestResolver_SetCacheLocked_EnforcesMaxEntriesAndEvictsEarliest(t *testing.
 	if _, found := r.cache["slug-2"]; !found {
 		t.Error("expected slug-2 to remain when updating existing key")
 	}
+}
+
+type mockCookieStore struct {
+	data      map[string]string
+	getErr    error
+	setErr    error
+	deleteErr error
+	getCalls  int
+	setCalls  int
+	delCalls  int
+}
+
+func (m *mockCookieStore) GetSetting(_ context.Context, key string) (string, error) {
+	m.getCalls++
+	if m.getErr != nil {
+		return "", m.getErr
+	}
+	return m.data[key], nil
+}
+
+func (m *mockCookieStore) SetSetting(_ context.Context, key, val string) error {
+	m.setCalls++
+	if m.setErr != nil {
+		return m.setErr
+	}
+	if m.data == nil {
+		m.data = make(map[string]string)
+	}
+	m.data[key] = val
+	return nil
+}
+
+func (m *mockCookieStore) DeleteSetting(_ context.Context, key string) error {
+	m.delCalls++
+	if m.deleteErr != nil {
+		return m.deleteErr
+	}
+	delete(m.data, key)
+	return nil
+}
+
+func TestResolver_CookiePersistence(t *testing.T) {
+	t.Run("loads persisted cookies on startup", func(t *testing.T) {
+		store := &mockCookieStore{
+			data: map[string]string{"idlix_cookies": "cf_clearance=abc; session=xyz"},
+		}
+		r := NewResolverWithStore(nil, store)
+
+		if store.getCalls != 1 {
+			t.Errorf("GetSetting calls = %d, want 1", store.getCalls)
+		}
+		has, length := r.GetCookiesStatus()
+		if !has || length != len("cf_clearance=abc; session=xyz") {
+			t.Errorf("GetCookiesStatus() = (%v, %d), want (true, %d)", has, length, len("cf_clearance=abc; session=xyz"))
+		}
+	})
+
+	t.Run("handles startup load error gracefully", func(t *testing.T) {
+		store := &mockCookieStore{
+			getErr: errors.New("db unavailable"),
+		}
+		r := NewResolverWithStore(nil, store)
+
+		has, length := r.GetCookiesStatus()
+		if has || length != 0 {
+			t.Errorf("GetCookiesStatus() = (%v, %d), want (false, 0)", has, length)
+		}
+	})
+
+	t.Run("saves cookies on SetPremiumCookies and deletes on ClearPremiumCookies", func(t *testing.T) {
+		store := &mockCookieStore{data: make(map[string]string)}
+		r := NewResolverWithStore(nil, store)
+
+		r.SetPremiumCookies("  session=newcookie  ")
+		if store.setCalls != 1 {
+			t.Errorf("SetSetting calls = %d, want 1", store.setCalls)
+		}
+		if store.data["idlix_cookies"] != "session=newcookie" {
+			t.Errorf("persisted cookie = %q, want %q", store.data["idlix_cookies"], "session=newcookie")
+		}
+		has, _ := r.GetCookiesStatus()
+		if !has {
+			t.Error("expected cookies to be configured after SetPremiumCookies")
+		}
+
+		r.ClearPremiumCookies()
+		if store.delCalls != 1 {
+			t.Errorf("DeleteSetting calls = %d, want 1", store.delCalls)
+		}
+		if _, exists := store.data["idlix_cookies"]; exists {
+			t.Error("expected idlix_cookies to be deleted from store")
+		}
+		has, length := r.GetCookiesStatus()
+		if has || length != 0 {
+			t.Errorf("GetCookiesStatus() after clear = (%v, %d), want (false, 0)", has, length)
+		}
+	})
+
+	t.Run("handles SetSetting and DeleteSetting errors without failing in-memory update", func(t *testing.T) {
+		store := &mockCookieStore{
+			setErr:    errors.New("write error"),
+			deleteErr: errors.New("delete error"),
+		}
+		r := NewResolverWithStore(nil, store)
+
+		r.SetPremiumCookies("session=temp")
+		has, _ := r.GetCookiesStatus()
+		if !has {
+			t.Error("expected in-memory cookies to be set even when store fails")
+		}
+
+		r.ClearPremiumCookies()
+		has, _ = r.GetCookiesStatus()
+		if has {
+			t.Error("expected in-memory cookies to be cleared even when store fails")
+		}
+	})
 }
