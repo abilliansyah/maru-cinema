@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 )
@@ -212,4 +215,35 @@ func TestResolver_CookiePersistence(t *testing.T) {
 			t.Error("expected in-memory cookies to be cleared even when store fails")
 		}
 	})
+}
+
+func TestResolver_ResolveIDLIXStream_InflightFailureNoPanic(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(50 * time.Millisecond)
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer srv.Close()
+
+	mgr := newMirrorManagerWithOptions([]string{srv.URL}, nil, false)
+	defer mgr.Close()
+	r := NewResolver(mgr)
+
+	var wg sync.WaitGroup
+	errs := make([]error, 2)
+	for i := 0; i < 2; i++ {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_, errs[idx] = r.ResolveIDLIXStream(ctx, "non-existent-film")
+		}(i)
+	}
+	wg.Wait()
+
+	for i, err := range errs {
+		if err == nil {
+			t.Errorf("goroutine %d: expected error on 404 upstream, got nil", i)
+		}
+	}
 }

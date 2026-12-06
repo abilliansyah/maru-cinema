@@ -258,6 +258,7 @@ func (r *Resolver) ResolveIDLIXStream(ctx context.Context, slug string) (domain.
 			if entry.url != "" {
 				return domain.PlaybackInfo{URL: entry.url, Subtitles: entry.subtitles}, nil
 			}
+			return domain.PlaybackInfo{}, errors.New("in-flight stream resolution failed")
 		case <-ctx.Done():
 			return domain.PlaybackInfo{}, ctx.Err()
 		}
