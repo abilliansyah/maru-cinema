@@ -5,7 +5,7 @@ import { useSearchParams, useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import FilmCard from '@/components/FilmCard';
-import { catalog } from '@/lib/api';
+import { catalog, series as seriesApi } from '@/lib/api';
 import { MagnifyingGlass, ArrowRight, X } from '@phosphor-icons/react';
 
 // ── Skeleton card ─────────────────────────────────────────────────────────────
@@ -88,9 +88,26 @@ function SearchContent() {
 
     setLoading(true);
     setError('');
-    catalog.search(query)
-      .then((data) => { if (active) setFilms(data || []); })
-      .catch((err) => { if (active) setError(err.message || 'Gagal mencari film.'); })
+    Promise.all([
+      catalog.search(query),
+      seriesApi.list({ q: query, limit: 20 }).catch(() => []),
+    ])
+      .then(([filmRes, seriesRes]) => {
+        if (!active) return;
+        const filmItems = (Array.isArray(filmRes) ? filmRes : []).map((f) => ({
+          ...f,
+          type: 'film',
+        }));
+        const rawSeries = Array.isArray(seriesRes) ? seriesRes : seriesRes?.series || [];
+        const seriesItems = rawSeries.map((s) => ({
+          ...s,
+          type: 'series',
+          poster_url: s.poster_path || s.poster_url,
+          release_year: s.first_air_year || s.release_year,
+        }));
+        setFilms([...filmItems, ...seriesItems]);
+      })
+      .catch((err) => { if (active) setError(err.message || 'Gagal mencari film & serial.'); })
       .finally(() => { if (active) setLoading(false); });
 
     return () => { active = false; };
@@ -169,7 +186,7 @@ function SearchContent() {
                 </h1>
                 {hasResults && (
                   <span className="px-3.5 py-1 rounded-full bg-zinc-900/90 border border-white/[0.08] text-xs font-semibold text-slate-300">
-                    {films.length} film ditemukan
+                    {films.length} hasil Film &amp; Serial TV ditemukan
                   </span>
                 )}
               </div>
@@ -223,7 +240,7 @@ function SearchContent() {
           {hasResults && (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 sm:gap-4">
               {films.map((film) => (
-                <FilmCard key={film.slug} film={film} />
+                <FilmCard key={`${film.type || 'film'}-${film.slug}`} film={film} />
               ))}
             </div>
           )}
