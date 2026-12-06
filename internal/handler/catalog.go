@@ -5,6 +5,7 @@ package handler
 import (
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -45,7 +46,9 @@ func (h *CatalogHandler) list(w http.ResponseWriter, r *http.Request) {
 		Offset:    atoiDefault(r.URL.Query().Get("offset"), 0),
 	}
 	total, err := h.catalog.CountFilms(r.Context(), filter)
-	if err == nil {
+	if err != nil {
+		slog.Warn("failed to count films", "error", err)
+	} else {
 		w.Header().Set("X-Total-Count", strconv.Itoa(total))
 	}
 	films, err := h.catalog.BrowseFilms(r.Context(), filter)

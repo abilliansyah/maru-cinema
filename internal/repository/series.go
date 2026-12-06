@@ -91,6 +91,9 @@ func (s *SeriesStore) List(ctx context.Context, filter service.SeriesFilter) ([]
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterating series: %w", err)
 	}
+	if err := s.loadGenresForSeries(ctx, result); err != nil {
+		return nil, err
+	}
 	return result, nil
 }
 
@@ -168,7 +171,42 @@ func (s *SeriesStore) GetEpisodes(ctx context.Context, seasonID int64) ([]domain
 		ep.StreamURL = streamURL.String
 		episodes = append(episodes, ep)
 	}
-	return episodes, nil
+	return episodes, rows.Err()
+}
+
+func (s *SeriesStore) GetEpisodesBySeriesID(ctx context.Context, seriesID int64) ([]domain.Episode, error) {
+	const query = `
+		SELECT id, series_id, season_id, idlix_episode_id, episode_number, name, overview, still_path, air_date, runtime_min, stream_url
+		FROM series_episodes
+		WHERE series_id = ?
+		ORDER BY season_id ASC, episode_number ASC`
+
+	rows, err := s.db.QueryContext(ctx, query, seriesID)
+	if err != nil {
+		return nil, fmt.Errorf("loading episodes for series %d: %w", seriesID, err)
+	}
+	defer rows.Close()
+
+	var episodes []domain.Episode
+	for rows.Next() {
+		var ep domain.Episode
+		var idlixID, name, overview, still, airDate, streamURL sql.NullString
+		if err := rows.Scan(
+			&ep.ID, &ep.SeriesID, &ep.SeasonID, &idlixID,
+			&ep.EpisodeNumber, &name, &overview, &still, &airDate,
+			&ep.RuntimeMin, &streamURL,
+		); err != nil {
+			return nil, err
+		}
+		ep.IDLIXEpisodeID = idlixID.String
+		ep.Name = name.String
+		ep.Overview = overview.String
+		ep.StillPath = still.String
+		ep.AirDate = airDate.String
+		ep.StreamURL = streamURL.String
+		episodes = append(episodes, ep)
+	}
+	return episodes, rows.Err()
 }
 
 func (s *SeriesStore) GetEpisode(ctx context.Context, seriesSlug string, seasonNum, episodeNum int) (domain.Episode, error) {
@@ -249,6 +287,48 @@ func (s *SeriesStore) SaveEpisode(ctx context.Context, seriesID, seasonID int64,
 	return err
 }
 
+func (s *SeriesStore) SaveEpisodesBatch(ctx context.Context, seriesID, seasonID int64, episodes []domain.Episode) error {
+	if len(episodes) == 0 {
+		return nil
+	}
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("beginning episode batch transaction: %w", err)
+	}
+	defer tx.Rollback()
+
+	placeholders := make([]string, len(episodes))
+	args := make([]any, 0, len(episodes)*10)
+	for i, e := range episodes {
+		placeholders[i] = "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+		args = append(args,
+			seriesID, seasonID, e.IDLIXEpisodeID, e.EpisodeNumber,
+			e.Name, e.Overview, e.StillPath, e.AirDate, e.RuntimeMin, e.StreamURL,
+		)
+	}
+
+	query := fmt.Sprintf(`
+		INSERT INTO series_episodes (series_id, season_id, idlix_episode_id, episode_number, name, overview, still_path, air_date, runtime_min, stream_url)
+		VALUES %s
+		ON DUPLICATE KEY UPDATE
+			idlix_episode_id = COALESCE(VALUES(idlix_episode_id), idlix_episode_id),
+			name = VALUES(name),
+			overview = CASE WHEN VALUES(overview) != '' THEN VALUES(overview) ELSE overview END,
+			still_path = CASE WHEN VALUES(still_path) != '' THEN VALUES(still_path) ELSE still_path END,
+			air_date = VALUES(air_date),
+			runtime_min = VALUES(runtime_min),
+			stream_url = VALUES(stream_url)`, strings.Join(placeholders, ", "))
+
+	if _, err := tx.ExecContext(ctx, query, args...); err != nil {
+		return fmt.Errorf("batch saving episodes: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("committing episode batch transaction: %w", err)
+	}
+	return nil
+}
+
 func (s *SeriesStore) UpdateOverviewAndTrailer(ctx context.Context, seriesID int64, overview, trailerURL string) error {
 	_, err := s.db.ExecContext(ctx, `
 		UPDATE series SET
@@ -282,7 +362,49 @@ func (s *SeriesStore) genresFor(ctx context.Context, seriesID int64) ([]domain.G
 		}
 		genres = append(genres, g)
 	}
-	return genres, nil
+	return genres, rows.Err()
+}
+
+func (s *SeriesStore) loadGenresForSeries(ctx context.Context, list []domain.Series) error {
+	if len(list) == 0 {
+		return nil
+	}
+
+	seriesIDs := make([]any, len(list))
+	placeholders := make([]string, len(list))
+	seriesIndex := make(map[int64]*domain.Series, len(list))
+	for i := range list {
+		seriesIDs[i] = list[i].ID
+		placeholders[i] = "?"
+		seriesIndex[list[i].ID] = &list[i]
+	}
+
+	query := fmt.Sprintf(`
+		SELECT sg.series_id, g.id, g.slug, g.name
+		FROM genres g
+		JOIN series_genres sg ON sg.genre_id = g.id
+		WHERE sg.series_id IN (%s)
+		ORDER BY g.name ASC`, strings.Join(placeholders, ","))
+
+	rows, err := s.db.QueryContext(ctx, query, seriesIDs...)
+	if err != nil {
+		return fmt.Errorf("batch loading series genres: %w", err)
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var (
+			seriesID int64
+			g        domain.Genre
+		)
+		if err := rows.Scan(&seriesID, &g.ID, &g.Slug, &g.Name); err != nil {
+			return fmt.Errorf("scanning batch series genre: %w", err)
+		}
+		if ser, ok := seriesIndex[seriesID]; ok {
+			ser.Genres = append(ser.Genres, g)
+		}
+	}
+	return rows.Err()
 }
 
 func buildSeriesListQuery(filter service.SeriesFilter, countOnly bool) (string, []any) {
@@ -308,9 +430,14 @@ func buildSeriesListQuery(filter service.SeriesFilter, countOnly bool) (string, 
 		where = append(where, "s.first_air_year <= ?")
 		args = append(args, filter.YearTo)
 	}
-	if filter.Query != "" {
-		where = append(where, "s.title LIKE ?")
-		args = append(args, "%"+filter.Query+"%")
+	if trimmed := strings.TrimSpace(filter.Query); trimmed != "" {
+		if ft := buildFulltextBooleanQuery(trimmed); len([]rune(trimmed)) >= 3 && ft != "" {
+			where = append(where, "MATCH(s.title, s.original_title) AGAINST(? IN BOOLEAN MODE)")
+			args = append(args, ft)
+		} else {
+			where = append(where, "(s.title LIKE ? OR s.title LIKE ?)")
+			args = append(args, trimmed+"%", "% "+trimmed+"%")
+		}
 	}
 
 	var sb strings.Builder

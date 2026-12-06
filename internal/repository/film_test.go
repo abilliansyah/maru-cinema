@@ -85,7 +85,7 @@ func TestFilmStore_List(t *testing.T) {
 			AddRow(1, "film-1", "Film 1", "Synopsis 1", "p1.jpg", "", "s1.m3u8", 2023, 120, 7.5, true, now).
 			AddRow(2, "film-2", "Film 2", "Synopsis 2", "p2.jpg", "", "s2.m3u8", 2022, 110, 8.0, true, now)
 
-		mock.ExpectQuery(`SELECT f\.id, f\.slug, f\.title, f\.synopsis, f\.poster_url, f\.trailer_url, f\.stream_url, f\.release_year, f\.runtime_min, COALESCE\(f\.vote_average, 7\.5\), f\.licensed, f\.published_at FROM films f ORDER BY f\.release_year DESC, f\.published_at DESC LIMIT \? OFFSET \?`).
+		mock.ExpectQuery(`SELECT f\.id, f\.slug, f\.title, f\.synopsis, f\.poster_url, f\.trailer_url, f\.stream_url, f\.release_year, f\.runtime_min, COALESCE\(f\.vote_average, 7\.5\), f\.licensed, f\.published_at FROM films f WHERE f\.licensed = 1 AND f\.published_at <= NOW\(\) ORDER BY f\.release_year DESC, f\.published_at DESC LIMIT \? OFFSET \?`).
 			WithArgs(20, 0).
 			WillReturnRows(filmRows)
 
@@ -109,6 +109,93 @@ func TestFilmStore_List(t *testing.T) {
 		}
 		if len(films[1].Genres) != 1 || films[1].Genres[0].Name != "Comedy" {
 			t.Errorf("expected Film 2 to have Comedy genre, got %+v", films[1].Genres)
+		}
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Errorf("unmet sqlmock expectations: %v", err)
+		}
+	})
+}
+
+func TestFilmStore_Search(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("failed to create sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	store := repository.NewFilmStore(db)
+	ctx := context.Background()
+	now := time.Now()
+
+	filmCols := []string{
+		"id", "slug", "title", "synopsis", "poster_url", "trailer_url", "stream_url",
+		"release_year", "runtime_min", "vote_average", "licensed", "published_at",
+	}
+
+	t.Run("short query uses prefix LIKE with licensed filter", func(t *testing.T) {
+		filmRows := sqlmock.NewRows(filmCols).
+			AddRow(1, "ad-astra", "Ad Astra", "Space journey", "p.jpg", "", "s.m3u8", 2019, 123, 6.5, true, now)
+
+		mock.ExpectQuery(`SELECT id, slug, title, synopsis, poster_url, trailer_url, stream_url, release_year, runtime_min, COALESCE\(vote_average, 7\.5\), licensed, published_at FROM films WHERE licensed = 1 AND published_at <= NOW\(\) AND \(title LIKE \? OR title LIKE \?\) ORDER BY CASE WHEN title = \? THEN 1 WHEN title LIKE \? THEN 2 ELSE 3 END ASC, COALESCE\(vote_average, 7\.5\) DESC, release_year DESC, published_at DESC LIMIT \?`).
+			WithArgs("ad%", "% ad%", "ad", "ad%", 10).
+			WillReturnRows(filmRows)
+
+		mock.ExpectQuery(`SELECT fg\.film_id, g\.id, g\.slug, g\.name FROM genres g JOIN film_genres fg ON fg\.genre_id = g\.id WHERE fg\.film_id IN \(\?\) ORDER BY g\.name`).
+			WithArgs(int64(1)).
+			WillReturnRows(sqlmock.NewRows([]string{"film_id", "id", "slug", "name"}).AddRow(1, 1, "sci-fi", "Sci-Fi"))
+
+		films, err := store.Search(ctx, "ad", 10)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(films) != 1 || films[0].Slug != "ad-astra" {
+			t.Fatalf("unexpected films: %+v", films)
+		}
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Errorf("unmet sqlmock expectations: %v", err)
+		}
+	})
+
+	t.Run("standard query uses FULLTEXT boolean mode with licensed filter", func(t *testing.T) {
+		filmRows := sqlmock.NewRows(filmCols).
+			AddRow(2, "inception", "Inception", "Dreams within dreams", "p2.jpg", "", "s2.m3u8", 2010, 148, 8.8, true, now)
+
+		mock.ExpectQuery(`SELECT id, slug, title, synopsis, poster_url, trailer_url, stream_url, release_year, runtime_min, COALESCE\(vote_average, 7\.5\), licensed, published_at FROM films WHERE licensed = 1 AND published_at <= NOW\(\) AND MATCH\(title, synopsis\) AGAINST\(\? IN BOOLEAN MODE\) ORDER BY CASE WHEN title = \? THEN 1 WHEN title LIKE \? THEN 2 WHEN title LIKE \? THEN 3 ELSE 4 END ASC, COALESCE\(vote_average, 7\.5\) DESC, release_year DESC, published_at DESC LIMIT \?`).
+			WithArgs("+inception*", "inception", "inception%", "% inception%", 10).
+			WillReturnRows(filmRows)
+
+		mock.ExpectQuery(`SELECT fg\.film_id, g\.id, g\.slug, g\.name FROM genres g JOIN film_genres fg ON fg\.genre_id = g\.id WHERE fg\.film_id IN \(\?\) ORDER BY g\.name`).
+			WithArgs(int64(2)).
+			WillReturnRows(sqlmock.NewRows([]string{"film_id", "id", "slug", "name"}).AddRow(2, 1, "sci-fi", "Sci-Fi"))
+
+		films, err := store.Search(ctx, "inception", 10)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(films) != 1 || films[0].Slug != "inception" {
+			t.Fatalf("unexpected films: %+v", films)
+		}
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Errorf("unmet sqlmock expectations: %v", err)
+		}
+	})
+
+	t.Run("special characters are sanitized for FULLTEXT boolean mode", func(t *testing.T) {
+		filmRows := sqlmock.NewRows(filmCols)
+
+		mock.ExpectQuery(`SELECT id, slug, title, synopsis, poster_url, trailer_url, stream_url, release_year, runtime_min, COALESCE\(vote_average, 7\.5\), licensed, published_at FROM films WHERE licensed = 1 AND published_at <= NOW\(\) AND MATCH\(title, synopsis\) AGAINST\(\? IN BOOLEAN MODE\) ORDER BY CASE WHEN title = \? THEN 1 WHEN title LIKE \? THEN 2 WHEN title LIKE \? THEN 3 ELSE 4 END ASC, COALESCE\(vote_average, 7\.5\) DESC, release_year DESC, published_at DESC LIMIT \?`).
+			WithArgs("+spider* +man* +2024*", "spider-man + (2024)", "spider-man + (2024)%", "% spider-man + (2024)%", 10).
+			WillReturnRows(filmRows)
+
+		films, err := store.Search(ctx, "spider-man + (2024)", 10)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(films) != 0 {
+			t.Fatalf("expected 0 films, got %d", len(films))
+		}
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Errorf("unmet sqlmock expectations: %v", err)
 		}
 	})
 }

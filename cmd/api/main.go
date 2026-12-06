@@ -107,7 +107,7 @@ func run() error {
 		Addr:         cfg.Addr,
 		Handler:      handlerHTTP,
 		ReadTimeout:  15 * time.Second,
-		WriteTimeout: 30 * time.Second,
+		WriteTimeout: 60 * time.Second,
 		IdleTimeout:  60 * time.Second,
 	}
 
@@ -146,8 +146,8 @@ func newSeriesEpisodeResolver(r *idlix.Resolver) *seriesEpisodeResolver {
 	return &seriesEpisodeResolver{resolver: r}
 }
 
-func (s *seriesEpisodeResolver) ResolveEpisodeStream(seriesSlug string, seasonNum, episodeNum int, episodeID string) (domain.PlaybackInfo, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+func (s *seriesEpisodeResolver) ResolveEpisodeStream(ctx context.Context, seriesSlug string, seasonNum, episodeNum int, episodeID string) (domain.PlaybackInfo, error) {
+	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 	return s.resolver.ResolveIDLIXEpisodeStream(ctx, seriesSlug, seasonNum, episodeNum, episodeID)
 }

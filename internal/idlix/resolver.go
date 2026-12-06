@@ -20,6 +20,8 @@ import (
 	"github.com/abilliansyah/film-api/internal/domain"
 )
 
+const maxCacheEntries = 1000
+
 // idlixStreamEntry stores active streaming URLs with expiration.
 type idlixStreamEntry struct {
 	url       string
@@ -43,6 +45,36 @@ func NewResolver(mirrors *MirrorManager) *Resolver {
 		inflight: make(map[string]chan struct{}),
 		mirrors:  mirrors,
 	}
+}
+
+func (r *Resolver) pruneExpiredCacheLocked(now time.Time) {
+	for k, e := range r.cache {
+		if now.After(e.expiresAt) {
+			delete(r.cache, k)
+		}
+	}
+}
+
+func (r *Resolver) setCacheLocked(key string, entry idlixStreamEntry) {
+	r.pruneExpiredCacheLocked(time.Now())
+
+	if _, exists := r.cache[key]; !exists {
+		for len(r.cache) >= maxCacheEntries {
+			var oldestKey string
+			var oldestExp time.Time
+			first := true
+			for k, e := range r.cache {
+				if first || e.expiresAt.Before(oldestExp) {
+					oldestKey = k
+					oldestExp = e.expiresAt
+					first = false
+				}
+			}
+			delete(r.cache, oldestKey)
+		}
+	}
+
+	r.cache[key] = entry
 }
 
 // SetPremiumCookies sets IDLIX Premium authentication cookies for 1080p streams.
@@ -396,11 +428,11 @@ func (r *Resolver) ResolveIDLIXStream(ctx context.Context, slug string) (domain.
 	}
 
 	r.mu.Lock()
-	r.cache[slug] = idlixStreamEntry{
+	r.setCacheLocked(slug, idlixStreamEntry{
 		url:       redeem.URL,
 		subtitles: subs,
 		expiresAt: exp,
-	}
+	})
 	r.mu.Unlock()
 
 	log.Printf("[IDLIX] Successfully resolved stream for %s: %s (expires: %v, %d subtitles)", slug, redeem.URL, exp, len(subs))
@@ -688,11 +720,11 @@ func (r *Resolver) ResolveIDLIXEpisodeStream(ctx context.Context, seriesSlug str
 	}
 
 	r.mu.Lock()
-	r.cache[cacheKey] = idlixStreamEntry{
+	r.setCacheLocked(cacheKey, idlixStreamEntry{
 		url:       redeem.URL,
 		subtitles: subs,
 		expiresAt: exp,
-	}
+	})
 	r.mu.Unlock()
 
 	log.Printf("[IDLIX] Successfully resolved episode stream for %s: %s (expires: %v, %d subtitles)", cacheKey, redeem.URL, exp, len(subs))

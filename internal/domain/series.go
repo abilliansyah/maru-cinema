@@ -11,6 +11,8 @@ import (
 var (
 	// ErrSeriesNotFound is returned when no series matches the requested identifier.
 	ErrSeriesNotFound = errors.New("series not found")
+	// ErrSeasonNotFound is returned when no season matches the requested number.
+	ErrSeasonNotFound = errors.New("season not found")
 	// ErrEpisodeNotFound is returned when no episode matches the requested criteria.
 	ErrEpisodeNotFound = errors.New("episode not found")
 )

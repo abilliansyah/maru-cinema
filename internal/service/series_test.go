@@ -2,6 +2,7 @@ package service_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/abilliansyah/film-api/internal/domain"
@@ -58,6 +59,14 @@ func (s *stubSeriesRepo) GetEpisodes(ctx context.Context, seasonID int64) ([]dom
 	return s.episodes[seasonID], nil
 }
 
+func (s *stubSeriesRepo) GetEpisodesBySeriesID(ctx context.Context, seriesID int64) ([]domain.Episode, error) {
+	var out []domain.Episode
+	for _, sn := range s.seasons[seriesID] {
+		out = append(out, s.episodes[sn.ID]...)
+	}
+	return out, nil
+}
+
 func (s *stubSeriesRepo) GetEpisode(ctx context.Context, seriesSlug string, seasonNum, episodeNum int) (domain.Episode, error) {
 	for _, epList := range s.episodes {
 		for _, ep := range epList {
@@ -77,6 +86,11 @@ func (s *stubSeriesRepo) SaveSeason(ctx context.Context, seriesID int64, season 
 
 func (s *stubSeriesRepo) SaveEpisode(ctx context.Context, seriesID, seasonID int64, ep domain.Episode) error {
 	s.episodes[seasonID] = append(s.episodes[seasonID], ep)
+	return nil
+}
+
+func (s *stubSeriesRepo) SaveEpisodesBatch(ctx context.Context, seriesID, seasonID int64, eps []domain.Episode) error {
+	s.episodes[seasonID] = append(s.episodes[seasonID], eps...)
 	return nil
 }
 
@@ -124,5 +138,17 @@ func TestSeriesService_BySlugWithFetcher(t *testing.T) {
 	}
 	if len(ser.Seasons[0].Episodes) != 1 {
 		t.Fatalf("len(Episodes) = %d, want 1", len(ser.Seasons[0].Episodes))
+	}
+}
+
+func TestSeriesService_SeasonEpisodes_NotFound(t *testing.T) {
+	repo := newStubSeriesRepo()
+	repo.series["breaking-bad"] = domain.Series{ID: 1, Slug: "breaking-bad"}
+	repo.seasons[1] = []domain.Season{{ID: 10, SeriesID: 1, SeasonNumber: 1}}
+
+	svc := service.NewSeriesService(repo, nil)
+	_, err := svc.SeasonEpisodes(context.Background(), "breaking-bad", 99)
+	if !errors.Is(err, domain.ErrSeasonNotFound) {
+		t.Fatalf("got error %v, want ErrSeasonNotFound", err)
 	}
 }
