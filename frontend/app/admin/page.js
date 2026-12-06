@@ -331,53 +331,6 @@ export default function AdminPage() {
     }
   };
 
-  const handleSaveCookies = async (e) => {
-    e.preventDefault();
-    const trimmed = cookieInput.trim();
-    if (!trimmed) {
-      setFeedback({ type: 'error', message: 'Cookie string tidak boleh kosong.' });
-      return;
-    }
-
-    try {
-      setSavingCookies(true);
-      setFeedback(null);
-      await admin.setCookies(adminKey, trimmed);
-      const st = await admin.getCookiesStatus(adminKey);
-      setCookiesConfigured(Boolean(st.configured));
-      setCookiesLength(st.length || 0);
-      setCookieInput('');
-      setFeedback({
-        type: 'success',
-        message: 'Cookie sesi IDLIX berhasil disimpan dan langsung aktif untuk playback.',
-      });
-    } catch (err) {
-      if (!handleAuthError(err)) {
-        setFeedback({ type: 'error', message: err.message || 'Gagal menyimpan cookie IDLIX.' });
-      }
-    } finally {
-      setSavingCookies(false);
-    }
-  };
-
-  const handleClearCookies = async () => {
-    try {
-      setSavingCookies(true);
-      setFeedback(null);
-      await admin.clearCookies(adminKey);
-      setCookiesConfigured(false);
-      setCookiesLength(0);
-      setCookieInput('');
-      setFeedback({ type: 'success', message: 'Cookie sesi IDLIX berhasil dihapus.' });
-    } catch (err) {
-      if (!handleAuthError(err)) {
-        setFeedback({ type: 'error', message: err.message || 'Gagal menghapus cookie IDLIX.' });
-      }
-    } finally {
-      setSavingCookies(false);
-    }
-  };
-
   const handleDelete = async (url) => {
     try {
       setBusyUrl(url);
