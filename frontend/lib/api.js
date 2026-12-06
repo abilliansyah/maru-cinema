@@ -15,6 +15,30 @@ class APIError extends Error {
 }
 
 /**
+ * Safely checks whether a JWT token is expired based on its `exp` claim.
+ * Returns false if the token is malformed or unparseable.
+ */
+function isTokenExpired(token) {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3) return false;
+    let base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const pad = base64.length % 4;
+    if (pad) {
+      base64 += '='.repeat(4 - pad);
+    }
+    const jsonStr =
+      typeof atob === 'function'
+        ? atob(base64)
+        : Buffer.from(base64, 'base64').toString('utf8');
+    const payload = JSON.parse(jsonStr);
+    return typeof payload.exp === 'number' && payload.exp * 1000 <= Date.now();
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Generic fetch wrapper with error handling.
  */
 async function fetchAPI(endpoint, options = {}) {
@@ -40,7 +64,12 @@ async function fetchAPI(endpoint, options = {}) {
 
   try {
     const response = await fetch(url, config);
-    
+
+    if (typeof window !== 'undefined' && response.status === 401 && !endpoint.startsWith('/auth/')) {
+      localStorage.removeItem('auth_token');
+      window.dispatchEvent(new Event('auth:unauthorized'));
+    }
+
     // Handle non-JSON responses
     const contentType = response.headers.get('content-type');
     if (!contentType || !contentType.includes('application/json')) {
@@ -119,7 +148,13 @@ export const auth = {
 
   isAuthenticated() {
     if (typeof window === 'undefined') return false;
-    return !!localStorage.getItem('auth_token');
+    const token = localStorage.getItem('auth_token');
+    if (!token) return false;
+    if (isTokenExpired(token)) {
+      localStorage.removeItem('auth_token');
+      return false;
+    }
+    return true;
   },
 };
 
