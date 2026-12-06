@@ -310,7 +310,7 @@ export default function HeroSection({ initialSlides = [] }) {
   /* Skeleton saat data hero belum siap */
   if (!loaded) {
     return (
-      <div className="relative w-full h-[75vh] max-h-[680px] bg-[#07080b] animate-pulse flex items-end pb-24">
+      <div className="relative w-full h-[95vh] min-h-[680px] max-h-[1000px] bg-[#07080b] animate-pulse flex items-end pb-24">
         <div className="max-w-[1440px] mx-auto px-6 w-full space-y-3">
           <div className="h-6 w-24 bg-zinc-800/80 rounded-full" />
           <div className="h-14 w-80 bg-zinc-800/80 rounded-lg" />
@@ -324,7 +324,7 @@ export default function HeroSection({ initialSlides = [] }) {
 
   if (slides.length === 0) {
     return (
-      <div className="relative w-full h-[75vh] max-h-[680px] bg-gradient-to-br from-black via-zinc-900 to-black flex items-end pb-20">
+      <div className="relative w-full h-[95vh] min-h-[680px] max-h-[1000px] bg-gradient-to-br from-black via-zinc-900 to-black flex items-end pb-20">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10">
           <div className="space-y-4">
             <span className="inline-flex items-center px-2.5 py-0.5 rounded bg-rose-600 text-white text-[11px] font-bold uppercase tracking-wider">
@@ -347,7 +347,7 @@ export default function HeroSection({ initialSlides = [] }) {
   }
 
   return (
-    <section className="relative w-full overflow-hidden bg-[#07080b]" style={{ height: 'min(80vh, 680px)' }}>
+    <section className="relative w-full h-[95vh] min-h-[680px] max-h-[1000px] overflow-hidden bg-[#07080b]">
       {/* Slides */}
       {slides.map((item, idx) => (
         <HeroSlide
