@@ -30,6 +30,8 @@ func (h *AdminHandler) Routes(r chi.Router) {
 	r.Get("/idlix-mirrors", h.HandleGetMirrors)
 	r.Post("/idlix-mirrors/discover", h.HandleDiscoverMirrors)
 	r.Post("/idlix-mirrors/set", h.HandleSetMirror)
+	r.Post("/idlix-mirrors/add", h.HandleAddMirror)
+	r.Delete("/idlix-mirrors", h.HandleDeleteMirror)
 }
 
 // SetPremiumCookiesRequest is the request body for setting IDLIX Premium cookies.
@@ -91,5 +93,59 @@ func (h *AdminHandler) HandleSetMirror(w http.ResponseWriter, r *http.Request) {
 		"success":       true,
 		"active_mirror": req.Mirror,
 		"message":       "Active mirror updated successfully",
+	})
+}
+
+// HandleAddMirror validates, health-checks, and registers a new IDLIX mirror.
+func (h *AdminHandler) HandleAddMirror(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	var req struct {
+		Mirror   string `json:"mirror"`
+		Activate bool   `json:"activate"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+
+	health, err := h.mirrors.AddMirror(r.Context(), req.Mirror, req.Activate)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"success": true,
+		"mirror":  health,
+		"details": h.mirrors.GetAllHealthStatus(),
+	})
+}
+
+// HandleDeleteMirror removes a non-active IDLIX mirror by query param or JSON body.
+func (h *AdminHandler) HandleDeleteMirror(w http.ResponseWriter, r *http.Request) {
+	target := r.URL.Query().Get("mirror")
+	if target == "" && r.Body != nil {
+		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+		var req struct {
+			Mirror string `json:"mirror"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err == nil {
+			target = req.Mirror
+		}
+	}
+
+	if target == "" {
+		writeError(w, http.StatusBadRequest, "mirror parameter is required")
+		return
+	}
+
+	if err := h.mirrors.RemoveMirror(r.Context(), target); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"success": true,
+		"details": h.mirrors.GetAllHealthStatus(),
 	})
 }

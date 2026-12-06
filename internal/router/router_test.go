@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -128,4 +129,26 @@ func TestRouter_PlaybackAuthProtection(t *testing.T) {
 			t.Errorf("status = %d, want %d", rec.Code, http.StatusOK)
 		}
 	})
+}
+
+func TestRouter_CORSAllowsAdminKeyHeader(t *testing.T) {
+	r := router.New(router.Deps{
+		AllowedOrigins: []string{"http://localhost:3000"},
+	})
+
+	req := httptest.NewRequest(http.MethodOptions, "/admin/idlix-mirrors", nil)
+	req.Header.Set("Origin", "http://localhost:3000")
+	req.Header.Set("Access-Control-Request-Headers", "X-Admin-Key, Content-Type")
+	rec := httptest.NewRecorder()
+
+	r.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusNoContent)
+	}
+
+	allowHeaders := rec.Header().Get("Access-Control-Allow-Headers")
+	if !strings.Contains(allowHeaders, "X-Admin-Key") {
+		t.Errorf("Access-Control-Allow-Headers = %q, want it to contain X-Admin-Key", allowHeaders)
+	}
 }

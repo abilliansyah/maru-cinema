@@ -54,7 +54,8 @@ func run() error {
 	slog.Info("connected to MySQL")
 
 	// 3. Build IDLIX & Mirror infrastructure adapters
-	mirrorMgr := idlix.NewMirrorManager(nil)
+	mirrorStore := repository.NewMirrorStore(db)
+	mirrorMgr := idlix.NewMirrorManagerWithStore(nil, &mirrorStoreAdapter{store: mirrorStore})
 	defer mirrorMgr.Close()
 
 	idlixResolver := idlix.NewResolver(mirrorMgr)
@@ -191,4 +192,52 @@ func (s *productionSigner) Sign(ctx context.Context, film domain.Film, ttl time.
 
 	// No valid stream URL -> return explicit error (never fallback to trailers)
 	return domain.PlaybackInfo{}, fmt.Errorf("stream URL is not available for this film")
+}
+
+// mirrorStoreAdapter adapts repository.MirrorStore to idlix.MirrorPersistence.
+type mirrorStoreAdapter struct {
+	store *repository.MirrorStore
+}
+
+func (a *mirrorStoreAdapter) ListMirrors(ctx context.Context) ([]idlix.MirrorHealth, string, error) {
+	records, err := a.store.List(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	mirrors := make([]idlix.MirrorHealth, 0, len(records))
+	var active string
+	for _, rec := range records {
+		mirrors = append(mirrors, idlix.MirrorHealth{
+			URL:        rec.URL,
+			Status:     rec.Status,
+			StatusCode: rec.StatusCode,
+			LatencyMs:  rec.LatencyMs,
+			LastCheck:  rec.LastCheck,
+			LastError:  rec.LastError,
+		})
+		if rec.IsActive && active == "" {
+			active = rec.URL
+		}
+	}
+	return mirrors, active, nil
+}
+
+func (a *mirrorStoreAdapter) SaveMirror(ctx context.Context, h idlix.MirrorHealth, isActive bool) error {
+	return a.store.Upsert(ctx, repository.MirrorRecord{
+		URL:        h.URL,
+		IsActive:   isActive,
+		Status:     h.Status,
+		StatusCode: h.StatusCode,
+		LatencyMs:  h.LatencyMs,
+		LastCheck:  h.LastCheck,
+		LastError:  h.LastError,
+	})
+}
+
+func (a *mirrorStoreAdapter) SetActiveMirrorDB(ctx context.Context, url string) error {
+	return a.store.SetActive(ctx, url)
+}
+
+func (a *mirrorStoreAdapter) DeleteMirrorDB(ctx context.Context, url string) error {
+	return a.store.Delete(ctx, url)
 }
