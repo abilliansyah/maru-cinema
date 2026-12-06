@@ -36,9 +36,17 @@ func (s *SeriesService) BySlug(ctx context.Context, slug string) (domain.Series,
 		seasons = s.fetchAndPersistSeriesSeasons(ctx, ser)
 	}
 
+	allEpisodes, epErr := s.series.GetEpisodesBySeriesID(ctx, ser.ID)
+	episodesBySeason := make(map[int64][]domain.Episode)
+	if epErr == nil {
+		for _, ep := range allEpisodes {
+			episodesBySeason[ep.SeasonID] = append(episodesBySeason[ep.SeasonID], ep)
+		}
+	}
+
 	for i := range seasons {
-		eps, err := s.series.GetEpisodes(ctx, seasons[i].ID)
-		if err == nil && len(eps) > 0 {
+		eps := episodesBySeason[seasons[i].ID]
+		if len(eps) > 0 {
 			seasons[i].Episodes = eps
 		} else if i == 0 || len(seasons) == 1 {
 			// Automatically load season 1 episodes if not present yet
@@ -71,7 +79,7 @@ func (s *SeriesService) SeasonEpisodes(ctx context.Context, seriesSlug string, s
 	}
 
 	if targetSeason == nil {
-		return nil, fmt.Errorf("season %d not found", seasonNum)
+		return nil, fmt.Errorf("%w: season %d", domain.ErrSeasonNotFound, seasonNum)
 	}
 
 	eps, err := s.series.GetEpisodes(ctx, targetSeason.ID)
@@ -151,8 +159,8 @@ func (s *SeriesService) fetchAndPersistSeasonEpisodes(ctx context.Context, serie
 		return nil
 	}
 
-	for _, ep := range episodes {
-		_ = s.series.SaveEpisode(ctx, seriesID, seasonID, ep)
+	if err := s.series.SaveEpisodesBatch(ctx, seriesID, seasonID, episodes); err != nil {
+		slog.Warn("failed to batch save season episodes", "season", seasonNum, "slug", seriesSlug, "error", err)
 	}
 
 	return episodes

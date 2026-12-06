@@ -36,9 +36,11 @@ type SeriesRepository interface {
 	Count(ctx context.Context, filter SeriesFilter) (int, error)
 	GetSeasons(ctx context.Context, seriesID int64) ([]domain.Season, error)
 	GetEpisodes(ctx context.Context, seasonID int64) ([]domain.Episode, error)
+	GetEpisodesBySeriesID(ctx context.Context, seriesID int64) ([]domain.Episode, error)
 	GetEpisode(ctx context.Context, seriesSlug string, seasonNum, episodeNum int) (domain.Episode, error)
 	SaveSeason(ctx context.Context, seriesID int64, s domain.Season) (int64, error)
 	SaveEpisode(ctx context.Context, seriesID, seasonID int64, e domain.Episode) error
+	SaveEpisodesBatch(ctx context.Context, seriesID, seasonID int64, episodes []domain.Episode) error
 	UpdateOverviewAndTrailer(ctx context.Context, seriesID int64, overview, trailerURL string) error
 }
 
