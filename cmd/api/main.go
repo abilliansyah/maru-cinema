@@ -183,6 +183,17 @@ func (s *productionSigner) Sign(ctx context.Context, film domain.Film, ttl time.
 			}
 		}
 		playbackInfo, err := s.resolver.ResolveIDLIXStream(ctx, targetSlug)
+		if err != nil && film.ReleaseYear > 0 && strings.Contains(err.Error(), "not found on IDLIX") {
+			yearSuffix := fmt.Sprintf("-%d", film.ReleaseYear)
+			if !strings.HasSuffix(targetSlug, yearSuffix) {
+				slugWithYear := targetSlug + yearSuffix
+				if infoWithYear, err2 := s.resolver.ResolveIDLIXStream(ctx, slugWithYear); err2 == nil && infoWithYear.URL != "" {
+					return infoWithYear, nil
+				} else if err2 != nil {
+					err = err2
+				}
+			}
+		}
 		if err == nil && playbackInfo.URL != "" {
 			return playbackInfo, nil
 		}
