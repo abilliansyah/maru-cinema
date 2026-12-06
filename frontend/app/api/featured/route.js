@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getDiscoverMovies, getMediaDetail, getMediaImages, TMDB_IMAGE_BASE_URL } from '@/lib/tmdb';
+import { findYouTubeTrailer } from '@/lib/youtube';
 
 const API_BASE_URL = process.env.API_BASE_URL || 'http://localhost:8080';
 
@@ -151,9 +152,22 @@ export async function GET() {
       }
     } catch {}
 
+    const heroSlides = matchedItems.slice(0, 8);
+    const resolvedHeroSlides = await Promise.all(
+      heroSlides.map(async (item) => {
+        if (item.trailer_url) return item;
+        const resolvedUrl = await findYouTubeTrailer(
+          item.title,
+          item.release_year || item.first_air_year,
+          item.type
+        );
+        return resolvedUrl ? { ...item, trailer_url: resolvedUrl } : item;
+      })
+    );
+
     const payload = {
       currentYear,
-      heroSlides: matchedItems.slice(0, 8),
+      heroSlides: resolvedHeroSlides,
       popularThisYear: matchedItems.slice(0, 20),
       allRanked: matchedItems,
     };
