@@ -70,6 +70,10 @@ async function fetchAPI(endpoint, options = {}) {
       window.dispatchEvent(new Event('auth:unauthorized'));
     }
 
+    if (response.status === 204) {
+      return null;
+    }
+
     // Handle non-JSON responses
     const contentType = response.headers.get('content-type');
     if (!contentType || !contentType.includes('application/json')) {
@@ -280,6 +284,22 @@ export const watchlist = {
 
   async remove(filmSlug) {
     return fetchAPI(`/watchlist/${filmSlug}`, {
+      method: 'DELETE',
+    });
+  },
+
+  async listSeries() {
+    return fetchAPI('/watchlist/series');
+  },
+
+  async addSeries(seriesSlug) {
+    return fetchAPI(`/watchlist/series/${seriesSlug}`, {
+      method: 'POST',
+    });
+  },
+
+  async removeSeries(seriesSlug) {
+    return fetchAPI(`/watchlist/series/${seriesSlug}`, {
       method: 'DELETE',
     });
   },

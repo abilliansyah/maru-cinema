@@ -26,6 +26,9 @@ func (h *WatchlistHandler) Routes(r chi.Router) {
 	r.Get("/watchlist", h.list)
 	r.Post("/watchlist/{slug}", h.add)
 	r.Delete("/watchlist/{slug}", h.remove)
+	r.Get("/watchlist/series", h.listSeries)
+	r.Post("/watchlist/series/{slug}", h.addSeries)
+	r.Delete("/watchlist/series/{slug}", h.removeSeries)
 }
 
 func (h *WatchlistHandler) list(w http.ResponseWriter, r *http.Request) {
@@ -73,6 +76,59 @@ func (h *WatchlistHandler) remove(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "film not in watchlist")
 	case err != nil:
 		writeError(w, http.StatusInternalServerError, "could not remove from watchlist")
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+func (h *WatchlistHandler) listSeries(w http.ResponseWriter, r *http.Request) {
+	userID, ok := middleware.UserID(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	items, err := h.watchlist.ListSeries(r.Context(), userID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not load series watchlist")
+		return
+	}
+	if items == nil {
+		items = []domain.Series{}
+	}
+	writeJSON(w, http.StatusOK, items)
+}
+
+func (h *WatchlistHandler) addSeries(w http.ResponseWriter, r *http.Request) {
+	userID, ok := middleware.UserID(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	err := h.watchlist.AddSeries(r.Context(), userID, chi.URLParam(r, "slug"))
+	switch {
+	case errors.Is(err, domain.ErrAlreadyInWatchlist):
+		writeError(w, http.StatusConflict, "series already in watchlist")
+	case errors.Is(err, domain.ErrSeriesNotFound):
+		writeError(w, http.StatusNotFound, "series not found")
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, "could not add series to watchlist")
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+func (h *WatchlistHandler) removeSeries(w http.ResponseWriter, r *http.Request) {
+	userID, ok := middleware.UserID(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	err := h.watchlist.RemoveSeries(r.Context(), userID, chi.URLParam(r, "slug"))
+	switch {
+	case errors.Is(err, domain.ErrSeriesNotFound), errors.Is(err, domain.ErrNotInWatchlist):
+		writeError(w, http.StatusNotFound, "series not in watchlist")
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, "could not remove series from watchlist")
 	default:
 		w.WriteHeader(http.StatusNoContent)
 	}

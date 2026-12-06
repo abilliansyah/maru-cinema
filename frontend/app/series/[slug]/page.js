@@ -6,7 +6,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
-import { series } from '@/lib/api';
+import { series, watchlist } from '@/lib/api';
 import { useAuth } from '@/hooks/useAuth';
 import Hls from 'hls.js';
 import {
@@ -27,6 +27,7 @@ import {
   ArrowClockwise,
   Check,
   PictureInPicture,
+  BookmarkSimple,
 } from '@phosphor-icons/react';
 
 export default function SeriesDetailPage() {
@@ -39,6 +40,8 @@ export default function SeriesDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [activeSeason, setActiveSeason] = useState(1);
+  const [inWatchlist, setInWatchlist] = useState(false);
+  const [watchlistLoading, setWatchlistLoading] = useState(false);
 
   // Playback state
   const [activeEpisode, setActiveEpisode] = useState(null); // { seasonNumber, episodeNumber, name, stillPath }
@@ -94,6 +97,43 @@ export default function SeriesDetailPage() {
 
     return () => { active = false; };
   }, [slug]);
+
+  useEffect(() => {
+    if (!isAuthenticated || !slug) {
+      setInWatchlist(false);
+      return;
+    }
+    let active = true;
+    watchlist.listSeries()
+      .then((list) => {
+        if (active && Array.isArray(list)) {
+          setInWatchlist(list.some((s) => s.slug === slug));
+        }
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [isAuthenticated, slug]);
+
+  const handleWatchlistToggle = async () => {
+    if (!isAuthenticated) {
+      router.push(`/login?redirect=/series/${slug}`);
+      return;
+    }
+    try {
+      setWatchlistLoading(true);
+      if (inWatchlist) {
+        await watchlist.removeSeries(slug);
+        setInWatchlist(false);
+      } else {
+        await watchlist.addSeries(slug);
+        setInWatchlist(true);
+      }
+    } catch (err) {
+      console.error('Failed to toggle series watchlist:', err);
+    } finally {
+      setWatchlistLoading(false);
+    }
+  };
 
   // Handle Season Change with on-demand episode fetch
   const handleSelectSeason = async (seasonNum) => {
@@ -568,15 +608,33 @@ export default function SeriesDetailPage() {
                 </p>
 
                 {/* CTA */}
-                {episodesList.length > 0 && (
+                <div className="flex flex-wrap items-center gap-3">
+                  {episodesList.length > 0 && (
+                    <button
+                      onClick={() => handlePlayEpisode(activeSeason, 1, episodesList[0])}
+                      className="inline-flex items-center gap-2 px-7 py-3 rounded-full bg-gradient-to-r from-rose-600 via-rose-500 to-amber-500 hover:from-rose-500 hover:to-amber-400 text-white font-bold text-sm transition-all duration-200 hover:scale-105 active:scale-95 shadow-xl shadow-rose-900/40"
+                    >
+                      <Play weight="fill" className="w-4 h-4" />
+                      Putar Episode 1
+                    </button>
+                  )}
+
                   <button
-                    onClick={() => handlePlayEpisode(activeSeason, 1, episodesList[0])}
-                    className="inline-flex items-center gap-2 px-7 py-3 rounded-full bg-gradient-to-r from-rose-600 via-rose-500 to-amber-500 hover:from-rose-500 hover:to-amber-400 text-white font-bold text-sm transition-all duration-200 hover:scale-105 active:scale-95 shadow-xl shadow-rose-900/40"
+                    onClick={handleWatchlistToggle}
+                    disabled={watchlistLoading}
+                    className="inline-flex items-center gap-2 px-5 py-3 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-white font-medium text-sm transition-all border border-white/[0.1] backdrop-blur-md disabled:opacity-50"
                   >
-                    <Play weight="fill" className="w-4 h-4" />
-                    Putar Episode 1
+                    <BookmarkSimple
+                      weight={inWatchlist ? 'fill' : 'bold'}
+                      className={`w-4 h-4 ${inWatchlist ? 'text-rose-500' : ''}`}
+                    />
+                    {watchlistLoading
+                      ? 'Memproses...'
+                      : inWatchlist
+                      ? 'Di Watchlist'
+                      : 'Tambah ke Watchlist'}
                   </button>
-                )}
+                </div>
               </div>
             </div>
           </div>

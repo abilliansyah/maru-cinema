@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { BookmarkSimple, Play } from '@phosphor-icons/react';
@@ -8,7 +8,7 @@ import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import FilmCard from '@/components/FilmCard';
 import { useAuth } from '@/hooks/useAuth';
-import { useWatchlist } from '@/hooks/useWatchlist';
+import { watchlist } from '@/lib/api';
 
 /* ─── Skeleton ─────────────────────────────────────────────────────────── */
 function WatchlistSkeleton() {
@@ -67,13 +67,60 @@ function EmptyWatchlist() {
 export default function WatchlistPage() {
   const router = useRouter();
   const { isAuthenticated, loading: authLoading } = useAuth();
-  const { items, loading, error } = useWatchlist();
+  const [items, setItems] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
 
   useEffect(() => {
     if (!authLoading && !isAuthenticated) {
       router.push('/login?redirect=/watchlist');
     }
   }, [isAuthenticated, authLoading, router]);
+
+  useEffect(() => {
+    if (!isAuthenticated) {
+      setItems([]);
+      setLoading(false);
+      return;
+    }
+
+    let active = true;
+    async function loadWatchlist() {
+      try {
+        setLoading(true);
+        setError(null);
+        const [filmsData, seriesData] = await Promise.all([
+          watchlist.list(),
+          watchlist.listSeries().catch(() => []),
+        ]);
+
+        const normalizedFilms = Array.isArray(filmsData) ? filmsData : [];
+        const normalizedSeries = (Array.isArray(seriesData) ? seriesData : []).map((s) => ({
+          ...s,
+          type: 'series',
+          poster_url: s.poster_path || s.poster_url,
+          release_year: s.first_air_year || s.release_year,
+        }));
+
+        if (active) {
+          setItems([...normalizedFilms, ...normalizedSeries]);
+        }
+      } catch (err) {
+        if (active) {
+          setError(err.message || 'Gagal memuat daftar tonton');
+        }
+      } finally {
+        if (active) {
+          setLoading(false);
+        }
+      }
+    }
+
+    loadWatchlist();
+    return () => {
+      active = false;
+    };
+  }, [isAuthenticated]);
 
   if (authLoading || loading) return <WatchlistSkeleton />;
 
@@ -104,8 +151,8 @@ export default function WatchlistPage() {
             <EmptyWatchlist />
           ) : (
             <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 gap-2 sm:gap-3">
-              {items.map((film) => (
-                <FilmCard key={film.slug} film={film} />
+              {items.map((item) => (
+                <FilmCard key={`${item.type || 'film'}-${item.slug}`} film={item} />
               ))}
             </div>
           )}

@@ -176,3 +176,71 @@ describe('mergeSearchResults', () => {
     assert.deepEqual(mergeSearchResults([], { series: [] }), []);
   });
 });
+
+describe('watchlist series API', () => {
+  let originalFetch;
+
+  beforeEach(() => {
+    originalFetch = global.fetch;
+  });
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+  });
+
+  it('listSeries calls GET /watchlist/series', async () => {
+    let calledUrl;
+    global.fetch = async (url) => {
+      calledUrl = url;
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: (n) => (n.toLowerCase() === 'content-type' ? 'application/json' : null) },
+        json: async () => [{ slug: 'breaking-bad', title: 'Breaking Bad' }],
+      };
+    };
+
+    const res = await watchlist.listSeries();
+    assert.ok(calledUrl.endsWith('/watchlist/series'));
+    assert.equal(res.length, 1);
+    assert.equal(res[0].slug, 'breaking-bad');
+  });
+
+  it('addSeries calls POST /watchlist/series/{slug} and handles 204', async () => {
+    let calledUrl;
+    let calledMethod;
+    global.fetch = async (url, opts) => {
+      calledUrl = url;
+      calledMethod = opts.method;
+      return {
+        ok: true,
+        status: 204,
+        headers: { get: () => null },
+      };
+    };
+
+    const res = await watchlist.addSeries('breaking-bad');
+    assert.ok(calledUrl.endsWith('/watchlist/series/breaking-bad'));
+    assert.equal(calledMethod, 'POST');
+    assert.equal(res, null);
+  });
+
+  it('removeSeries calls DELETE /watchlist/series/{slug} and handles 204', async () => {
+    let calledUrl;
+    let calledMethod;
+    global.fetch = async (url, opts) => {
+      calledUrl = url;
+      calledMethod = opts.method;
+      return {
+        ok: true,
+        status: 204,
+        headers: { get: () => null },
+      };
+    };
+
+    const res = await watchlist.removeSeries('breaking-bad');
+    assert.ok(calledUrl.endsWith('/watchlist/series/breaking-bad'));
+    assert.equal(calledMethod, 'DELETE');
+    assert.equal(res, null);
+  });
+});

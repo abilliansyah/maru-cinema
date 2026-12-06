@@ -80,7 +80,7 @@ func run() error {
 	catalogSvc := service.NewCatalogService(films)
 	seriesSvc := service.NewSeriesService(seriesRepo, seriesFetcher)
 	playbackSvc := service.NewPlaybackService(films, signer)
-	watchlistSvc := service.NewWatchlistService(watchlists, films, clock)
+	watchlistSvc := service.NewWatchlistService(watchlists, films, seriesRepo, clock)
 	historySvc := service.NewHistoryService(historyRepo)
 
 	// 6. Build HTTP handlers
