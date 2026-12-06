@@ -191,6 +191,58 @@ export async function getMediaImages(type, id) {
 }
 
 /**
+ * Fetch Movie / TV Videos (Trailers, Teasers, etc.)
+ */
+export async function getMediaVideos(type, id) {
+  return fetchTMDB(`/${type}/${id}/videos`, { language: 'en-US' }, { next: { revalidate: 86400 } });
+}
+
+/**
+ * Upgrade a TMDB image URL to a target resolution (default: 'original').
+ * Non-TMDB URLs are returned unchanged.
+ */
+export function upgradeTMDBImageUrl(url, size = 'original') {
+  if (!url || typeof url !== 'string') return url || '';
+  const match = url.match(/^https?:\/\/image\.tmdb\.org\/t\/p\/[^/]+\/(.+)$/);
+  if (!match) return url;
+  return `${TMDB_IMAGE_BASE_URL}/${size}/${match[1]}`;
+}
+
+/**
+ * Pick the highest-quality official title logo from TMDB /images logos array.
+ * Prefers PNG over SVG, then English > language-neutral > other languages,
+ * tie-breaking by vote_average and vote_count.
+ */
+export function pickBestLogoUrl(logos) {
+  if (!Array.isArray(logos) || logos.length === 0) return null;
+
+  const valid = logos.filter(
+    (l) => l && typeof l.file_path === 'string' && l.file_path.trim().length > 0
+  );
+  if (valid.length === 0) return null;
+
+  const pngs = valid.filter((l) => !l.file_path.toLowerCase().endsWith('.svg'));
+  const candidates = pngs.length > 0 ? pngs : valid;
+
+  const langRank = (iso) => {
+    if (iso === 'en') return 2;
+    if (iso == null || iso === '') return 1;
+    return 0;
+  };
+
+  candidates.sort((a, b) => {
+    const langDiff = langRank(b.iso_639_1) - langRank(a.iso_639_1);
+    if (langDiff !== 0) return langDiff;
+    const avgDiff = (Number(b.vote_average) || 0) - (Number(a.vote_average) || 0);
+    if (avgDiff !== 0) return avgDiff;
+    return (Number(b.vote_count) || 0) - (Number(a.vote_count) || 0);
+  });
+
+  const best = candidates[0];
+  return `${TMDB_IMAGE_BASE_URL}/original${best.file_path}`;
+}
+
+/**
  * Search Movie / TV by title
  */
 export async function searchMedia({ query, type = 'movie', year }) {

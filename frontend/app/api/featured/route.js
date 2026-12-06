@@ -1,5 +1,14 @@
 import { NextResponse } from 'next/server';
-import { getDiscoverMovies, getMediaDetail, getMediaImages, TMDB_IMAGE_BASE_URL } from '@/lib/tmdb';
+import {
+  getDiscoverMovies,
+  getMediaDetail,
+  getMediaImages,
+  getMediaVideos,
+  pickBestLogoUrl,
+  searchMedia,
+  TMDB_IMAGE_BASE_URL,
+  upgradeTMDBImageUrl,
+} from '@/lib/tmdb';
 import { findYouTubeTrailer } from '@/lib/youtube';
 
 const API_BASE_URL = process.env.API_BASE_URL || 'http://localhost:8080';
@@ -9,26 +18,31 @@ let cachedFeatured = null;
 let lastCacheTime = 0;
 const CACHE_DURATION = 60 * 60 * 1000; // 1 jam
 
-// Helper fetch detail & logo TMDB with Auto-Rotation
+// Helper fetch detail, logo & official YouTube trailer from TMDB with Auto-Rotation
 async function getTmdbDetailAndLogo(tmdbId, mediaType = 'movie') {
   try {
-    const [detailData, imagesData] = await Promise.all([
+    const [detailData, imagesData, videosData] = await Promise.all([
       getMediaDetail(mediaType, tmdbId).catch(() => ({})),
       getMediaImages(mediaType, tmdbId).catch(() => ({ logos: [] })),
+      getMediaVideos(mediaType, tmdbId).catch(() => ({ results: [] })),
     ]);
 
     const tagline = detailData?.tagline || '';
-    let logoUrl = null;
+    const logoUrl = pickBestLogoUrl(imagesData?.logos);
+    const overview = detailData?.overview || '';
+    const backdropUrl = detailData?.backdrop_path
+      ? `${TMDB_IMAGE_BASE_URL}/original${detailData.backdrop_path}`
+      : null;
 
-    const logos = imagesData?.logos || [];
-    const bestLogo = logos.find((l) => l.iso_639_1 === 'en') || logos[0];
-    if (bestLogo?.file_path) {
-      logoUrl = `${TMDB_IMAGE_BASE_URL}/w500${bestLogo.file_path}`;
-    }
+    const videos = Array.isArray(videosData?.results) ? videosData.results : [];
+    const trailerVideo =
+      videos.find((v) => v.site === 'YouTube' && v.type === 'Trailer' && v.official && v.key) ||
+      videos.find((v) => v.site === 'YouTube' && v.type === 'Trailer' && v.key);
+    const trailerUrl = trailerVideo ? `https://www.youtube.com/watch?v=${trailerVideo.key}` : null;
 
-    return { tagline, logoUrl };
+    return { tagline, logoUrl, overview, backdropUrl, trailerUrl };
   } catch (e) {
-    return { tagline: '', logoUrl: null };
+    return { tagline: '', logoUrl: null, overview: '', backdropUrl: null, trailerUrl: null };
   }
 }
 
@@ -106,7 +120,13 @@ export async function GET() {
       // 4. Popularitas / Jumlah Watch yang banyak: popularity
       const rankingScore = (popularity * 3) + (voteCount * 0.5) + (rating * 100);
 
-      const { tagline, logoUrl } = await getTmdbDetailAndLogo(tmdb.id, 'movie');
+      const {
+        tagline,
+        logoUrl,
+        overview: detailOverview,
+        backdropUrl: detailBackdropUrl,
+        trailerUrl,
+      } = await getTmdbDetailAndLogo(tmdb.id, 'movie');
 
       matchedItems.push({
         ...localFilm,
@@ -118,8 +138,13 @@ export async function GET() {
         rankingScore,
         tagline,
         logoUrl,
-        overview: tmdb.overview || localFilm.synopsis || '',
-        backdropUrl: tmdb.backdrop_path ? `${TMDB_IMAGE_BASE_URL}/original${tmdb.backdrop_path}` : localFilm.poster_url,
+        overview: tmdb.overview || detailOverview || localFilm.synopsis || '',
+        backdropUrl: upgradeTMDBImageUrl(
+          detailBackdropUrl ||
+            (tmdb.backdrop_path ? `${TMDB_IMAGE_BASE_URL}/original${tmdb.backdrop_path}` : localFilm.poster_url),
+          'original'
+        ),
+        trailer_url: trailerUrl || localFilm.trailer_url || null,
         genres: Array.isArray(localFilm.genres) ? localFilm.genres : [],
       });
     }
@@ -145,7 +170,7 @@ export async function GET() {
             rankingScore: (sRating * 100) + 50,
             tagline: '',
             logoUrl: null,
-            backdropUrl: s.backdrop_path || s.poster_path || s.poster_url,
+            backdropUrl: upgradeTMDBImageUrl(s.backdrop_path || s.poster_path || s.poster_url, 'original'),
             genres: Array.isArray(s.genres) ? s.genres : [],
           });
         }
@@ -155,13 +180,45 @@ export async function GET() {
     const heroSlides = matchedItems.slice(0, 8);
     const resolvedHeroSlides = await Promise.all(
       heroSlides.map(async (item) => {
-        if (item.trailer_url) return item;
+        let enriched = {
+          ...item,
+          backdropUrl: upgradeTMDBImageUrl(item.backdropUrl, 'original'),
+        };
+
+        if ((!enriched.logoUrl || !enriched.tagline) && enriched.title) {
+          try {
+            const mediaType = enriched.type === 'series' ? 'tv' : 'movie';
+            const searchRes = await searchMedia({
+              query: enriched.title,
+              type: mediaType,
+              year: enriched.release_year || enriched.first_air_year,
+            });
+            const match = searchRes?.results?.[0];
+            if (match?.id) {
+              const tmdbMeta = await getTmdbDetailAndLogo(match.id, mediaType);
+              const candidateBackdrop =
+                tmdbMeta.backdropUrl ||
+                (match.backdrop_path ? `${TMDB_IMAGE_BASE_URL}/original${match.backdrop_path}` : enriched.backdropUrl);
+
+              enriched = {
+                ...enriched,
+                logoUrl: tmdbMeta.logoUrl || enriched.logoUrl,
+                tagline: tmdbMeta.tagline || enriched.tagline,
+                backdropUrl: upgradeTMDBImageUrl(candidateBackdrop, 'original'),
+                overview: enriched.overview || tmdbMeta.overview || match.overview || enriched.synopsis || '',
+                trailer_url: tmdbMeta.trailerUrl || enriched.trailer_url || null,
+              };
+            }
+          } catch {}
+        }
+
+        if (enriched.trailer_url) return enriched;
         const resolvedUrl = await findYouTubeTrailer(
-          item.title,
-          item.release_year || item.first_air_year,
-          item.type
+          enriched.title,
+          enriched.release_year || enriched.first_air_year,
+          enriched.type
         );
-        return resolvedUrl ? { ...item, trailer_url: resolvedUrl } : item;
+        return resolvedUrl ? { ...enriched, trailer_url: resolvedUrl } : enriched;
       })
     );
 
