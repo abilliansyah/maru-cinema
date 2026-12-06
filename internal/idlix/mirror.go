@@ -62,6 +62,10 @@ func NewMirrorManager(initialMirrors []string) *MirrorManager {
 
 // NewMirrorManagerWithStore constructs a MirrorManager backed by an optional MirrorPersistence store.
 func NewMirrorManagerWithStore(initialMirrors []string, store MirrorPersistence) *MirrorManager {
+	return newMirrorManagerWithOptions(initialMirrors, store, true)
+}
+
+func newMirrorManagerWithOptions(initialMirrors []string, store MirrorPersistence, startBackground bool) *MirrorManager {
 	list := resolveInitialMirrors(initialMirrors)
 
 	m := &MirrorManager{
@@ -88,39 +92,46 @@ func NewMirrorManagerWithStore(initialMirrors []string, store MirrorPersistence)
 		m.initFromStore(list)
 	}
 
-	// Initial async discovery
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		m.DiscoverActiveMirror(ctx)
-	}()
+	if startBackground {
+		// Initial async discovery
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			m.DiscoverActiveMirror(ctx)
+		}()
 
-	// Periodic healthcheck every 10 minutes
-	go m.startPeriodicHealthCheck(10 * time.Minute)
+		// Periodic healthcheck every 10 minutes
+		go m.startPeriodicHealthCheck(10 * time.Minute)
+	}
 
 	return m
 }
 
 func resolveInitialMirrors(initialMirrors []string) []string {
 	var list []string
-	for _, p := range initialMirrors {
-		p = normalizeMirrorURL(p)
-		if p != "" {
-			list = append(list, p)
+	seen := make(map[string]bool)
+	appendUnique := func(raw string) {
+		u := normalizeMirrorURL(raw)
+		if u != "" && !seen[u] {
+			seen[u] = true
+			list = append(list, u)
 		}
+	}
+
+	for _, p := range initialMirrors {
+		appendUnique(p)
 	}
 	if len(list) == 0 {
 		if envMirrors := os.Getenv("IDLIX_MIRRORS"); envMirrors != "" {
 			for _, p := range strings.Split(envMirrors, ",") {
-				p = normalizeMirrorURL(p)
-				if p != "" {
-					list = append(list, p)
-				}
+				appendUnique(p)
 			}
 		}
 	}
 	if len(list) == 0 {
-		list = append(list, defaultIDLIXMirrors...)
+		for _, p := range defaultIDLIXMirrors {
+			appendUnique(p)
+		}
 	}
 	return list
 }
@@ -244,8 +255,12 @@ func (m *MirrorManager) CheckMirror(ctx context.Context, mirror string) MirrorHe
 		if len(via) >= 3 {
 			return errors.New("stopped after 3 redirects")
 		}
-		if origParsed != nil && r.URL.Host != "" && r.URL.Host != origParsed.Host {
-			redirectURL = r.URL.Scheme + "://" + r.URL.Host
+		if origParsed != nil && r.URL.Host != "" {
+			if r.URL.Host != origParsed.Host {
+				redirectURL = r.URL.Scheme + "://" + r.URL.Host
+			} else {
+				redirectURL = ""
+			}
 		}
 		return nil
 	}
@@ -254,6 +269,9 @@ func (m *MirrorManager) CheckMirror(ctx context.Context, mirror string) MirrorHe
 	latency := time.Since(start).Milliseconds()
 
 	if err != nil {
+		if resp != nil && resp.Body != nil {
+			resp.Body.Close()
+		}
 		return MirrorHealth{
 			URL:         mirror,
 			Status:      "offline",
@@ -435,7 +453,7 @@ func (m *MirrorManager) DiscoverActiveMirror(ctx context.Context) string {
 func (m *MirrorManager) AddMirror(ctx context.Context, rawURL string, activate bool) (MirrorHealth, error) {
 	normalized := normalizeMirrorURL(rawURL)
 	parsed, err := url.ParseRequestURI(normalized)
-	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" || parsed.Hostname() == "" {
 		return MirrorHealth{}, fmt.Errorf("invalid mirror URL: %q", rawURL)
 	}
 

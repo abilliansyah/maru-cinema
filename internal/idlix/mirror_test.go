@@ -114,7 +114,7 @@ func TestCheckMirror_ISPBlockAndStatusCodes(t *testing.T) {
 			}))
 			defer srv.Close()
 
-			m := NewMirrorManagerWithStore([]string{srv.URL}, nil)
+			m := newMirrorManagerWithOptions([]string{srv.URL}, nil, false)
 			m.setProbeFn(func([]string) []string { return nil })
 			defer m.Close()
 
@@ -139,7 +139,7 @@ func TestCheckMirror_RedirectCaptureAndDiscovery(t *testing.T) {
 	defer redirectSrv.Close()
 
 	store := newMockMirrorStore()
-	m := NewMirrorManagerWithStore([]string{redirectSrv.URL}, store)
+	m := newMirrorManagerWithOptions([]string{redirectSrv.URL}, store, false)
 	m.setProbeFn(func([]string) []string { return nil })
 	defer m.Close()
 
@@ -226,7 +226,7 @@ func TestDiscoverActiveMirror_PatternProbing(t *testing.T) {
 	defer probeSrv.Close()
 
 	store := newMockMirrorStore()
-	m := NewMirrorManagerWithStore([]string{offlineSrv.URL}, store)
+	m := newMirrorManagerWithOptions([]string{offlineSrv.URL}, store, false)
 	m.setProbeFn(func([]string) []string {
 		return []string{probeSrv.URL}
 	})
@@ -261,11 +261,11 @@ func TestAddMirror(t *testing.T) {
 	defer initialSrv.Close()
 
 	store := newMockMirrorStore()
-	m := NewMirrorManagerWithStore([]string{initialSrv.URL}, store)
+	m := newMirrorManagerWithOptions([]string{initialSrv.URL}, store, false)
 	m.setProbeFn(func([]string) []string { return nil })
 	defer m.Close()
 
-	for _, bad := range []string{"", "not-a-url", "ftp://example.com", "https://"} {
+	for _, bad := range []string{"", "not-a-url", "ftp://example.com", "https://", "https://:8080"} {
 		if _, err := m.AddMirror(context.Background(), bad, false); err == nil {
 			t.Fatalf("expected error for invalid URL %q", bad)
 		}
@@ -306,7 +306,7 @@ func TestRemoveMirror(t *testing.T) {
 	defer srv2.Close()
 
 	store := newMockMirrorStore()
-	m := NewMirrorManagerWithStore([]string{srv1.URL, srv2.URL}, store)
+	m := newMirrorManagerWithOptions([]string{srv1.URL, srv2.URL}, store, false)
 	m.setProbeFn(func([]string) []string { return nil })
 	defer m.Close()
 
@@ -349,7 +349,7 @@ func TestNewMirrorManagerWithStore_LoadAndSeed(t *testing.T) {
 		}
 		store.activeMirror = "https://persisted-2.example"
 
-		m := NewMirrorManagerWithStore([]string{"https://initial.example"}, store)
+		m := newMirrorManagerWithOptions([]string{"https://initial.example"}, store, false)
 		m.setProbeFn(func([]string) []string { return nil })
 		defer m.Close()
 
@@ -360,7 +360,7 @@ func TestNewMirrorManagerWithStore_LoadAndSeed(t *testing.T) {
 
 	t.Run("seeds initial mirrors when store is empty", func(t *testing.T) {
 		store := newMockMirrorStore()
-		m := NewMirrorManagerWithStore([]string{"https://seed-1.example", "https://seed-2.example"}, store)
+		m := newMirrorManagerWithOptions([]string{"https://seed-1.example", "https://seed-2.example"}, store, false)
 		m.setProbeFn(func([]string) []string { return nil })
 		defer m.Close()
 
@@ -378,7 +378,7 @@ func TestNewMirrorManagerWithStore_LoadAndSeed(t *testing.T) {
 		store := newMockMirrorStore()
 		store.listErr = errors.New("db unavailable")
 
-		m := NewMirrorManagerWithStore([]string{"https://fallback.example"}, store)
+		m := newMirrorManagerWithOptions([]string{"https://fallback.example"}, store, false)
 		m.setProbeFn(func([]string) []string { return nil })
 		defer m.Close()
 
@@ -386,4 +386,61 @@ func TestNewMirrorManagerWithStore_LoadAndSeed(t *testing.T) {
 			t.Fatalf("expected fallback active mirror %q, got %q", "https://fallback.example", got)
 		}
 	})
+}
+
+func TestCheckMirror_RedirectLoopCapped(t *testing.T) {
+	var loopSrv *httptest.Server
+	loopSrv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, loopSrv.URL+r.URL.Path+"?hop=1", http.StatusFound)
+	}))
+	defer loopSrv.Close()
+
+	m := newMirrorManagerWithOptions([]string{loopSrv.URL}, nil, false)
+	m.setProbeFn(func([]string) []string { return nil })
+	defer m.Close()
+
+	h := m.CheckMirror(context.Background(), loopSrv.URL)
+	if h.Status != "offline" {
+		t.Fatalf("expected redirect loop to be marked offline, got %q", h.Status)
+	}
+	if !strings.Contains(h.LastError, "stopped after 3 redirects") {
+		t.Fatalf("expected redirect cap error, got %q", h.LastError)
+	}
+}
+
+func TestCheckMirror_RedirectToISPBlockNotPromoted(t *testing.T) {
+	blockedSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("<html><body><h1>Situs Diblokir</h1><p>Internet Positif</p></body></html>"))
+	}))
+	defer blockedSrv.Close()
+
+	redirectSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, blockedSrv.URL+r.URL.Path, http.StatusFound)
+	}))
+	defer redirectSrv.Close()
+
+	store := newMockMirrorStore()
+	m := newMirrorManagerWithOptions([]string{redirectSrv.URL}, store, false)
+	m.setProbeFn(func([]string) []string { return nil })
+	defer m.Close()
+
+	h := m.CheckMirror(context.Background(), redirectSrv.URL)
+	if h.Status != "offline" {
+		t.Fatalf("expected redirected ISP-blocked mirror to be marked offline, got %q", h.Status)
+	}
+
+	active := m.DiscoverActiveMirror(context.Background())
+	if active != redirectSrv.URL {
+		t.Fatalf("expected active mirror to remain %q and NOT promote blocked redirect %q, got %q",
+			redirectSrv.URL, blockedSrv.URL, active)
+	}
+
+	status := m.GetAllHealthStatus()
+	mirrors := status["mirrors"].([]MirrorHealth)
+	for _, mir := range mirrors {
+		if mir.URL == blockedSrv.URL {
+			t.Fatalf("blocked redirect destination %q should not have been promoted to mirrors list", blockedSrv.URL)
+		}
+	}
 }
