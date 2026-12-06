@@ -7,11 +7,14 @@ import FilmRow from '@/components/FilmRow';
 import SeriesRow from '@/components/SeriesRow';
 import FilmGrid from '@/components/FilmGrid';
 import Footer from '@/components/Footer';
-import { catalog, series as seriesApi } from '@/lib/api';
+import { catalog, series as seriesApi, history } from '@/lib/api';
+import { useAuth } from '@/hooks/useAuth';
 
 // ── Homepage ──────────────────────────────────────────────────────────────────
 export default function Home() {
-  const [popularThisYear, setPopularThisYear] = useState([]);
+  const { isAuthenticated } = useAuth();
+  const [continueWatching, setContinueWatching] = useState([]);
+  const [popularThisYear,  setPopularThisYear]  = useState([]);
   const [heroSlides,      setHeroSlides]      = useState([]);
   const [trendingFilms,   setTrendingFilms]   = useState([]);
   const [recentFilms,     setRecentFilms]     = useState([]);
@@ -53,6 +56,29 @@ export default function Home() {
     return () => { active = false; };
   }, []);
 
+  useEffect(() => {
+    if (!isAuthenticated) {
+      setContinueWatching([]);
+      return;
+    }
+    let active = true;
+    history
+      .list(12)
+      .then((items) => {
+        if (!active) return;
+        const mapped = (Array.isArray(items) ? items : []).map((h) => ({
+          ...h,
+          slug: h.media_slug,
+          type: h.media_type,
+        }));
+        setContinueWatching(mapped);
+      })
+      .catch(() => {
+        if (active) setContinueWatching([]);
+      });
+    return () => { active = false; };
+  }, [isAuthenticated]);
+
   return (
     <>
       <Navbar />
@@ -60,6 +86,14 @@ export default function Home() {
 
         {/* Full-bleed hero carousel — IDLIX style dengan film populer teratas */}
         <HeroSection initialSlides={heroSlides} />
+
+        {/* Continue Watching row (authenticated users only) */}
+        {continueWatching.length > 0 && (
+          <FilmRow
+            title="Lanjutkan Menonton"
+            films={continueWatching}
+          />
+        )}
 
         {/* Baris Film Populer Tahun Ini (Berdasarkan 3 Variabel TMDB: Tahun + Reviewer + Rating) */}
         {popularThisYear.length > 0 && (

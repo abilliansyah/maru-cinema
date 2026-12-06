@@ -69,6 +69,7 @@ func run() error {
 	films := repository.NewFilmStore(db)
 	seriesRepo := repository.NewSeriesStore(db)
 	watchlists := repository.NewWatchlistStore(db)
+	historyRepo := repository.NewHistoryStore(db)
 
 	hasher := auth.NewBcryptHasher(bcrypt.DefaultCost)
 	tokens := auth.NewJWTIssuer(cfg.JWTSecret, 24*time.Hour)
@@ -80,6 +81,7 @@ func run() error {
 	seriesSvc := service.NewSeriesService(seriesRepo, seriesFetcher)
 	playbackSvc := service.NewPlaybackService(films, signer)
 	watchlistSvc := service.NewWatchlistService(watchlists, films, clock)
+	historySvc := service.NewHistoryService(historyRepo)
 
 	// 6. Build HTTP handlers
 	authHandler := handler.NewAuthHandler(authSvc)
@@ -87,6 +89,7 @@ func run() error {
 	seriesHandler := handler.NewSeriesHandler(seriesSvc, epResolver)
 	playbackHandler := handler.NewPlaybackHandler(playbackSvc)
 	watchlistHandler := handler.NewWatchlistHandler(watchlistSvc)
+	historyHandler := handler.NewHistoryHandler(historySvc)
 	adminHandler := handler.NewAdminHandler(idlixResolver, mirrorMgr)
 
 	// 7. Wire routes
@@ -95,6 +98,7 @@ func run() error {
 		Series:         seriesHandler,
 		Auth:           authHandler,
 		Watchlist:      watchlistHandler,
+		History:        historyHandler,
 		Playback:       playbackHandler,
 		Admin:          adminHandler,
 		AdminKey:       cfg.AdminKey,

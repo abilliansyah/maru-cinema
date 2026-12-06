@@ -1,0 +1,128 @@
+package handler
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/abilliansyah/film-api/internal/domain"
+	"github.com/abilliansyah/film-api/internal/middleware"
+	"github.com/abilliansyah/film-api/internal/service"
+)
+
+type stubHistoryRepo struct {
+	items     []domain.WatchHistoryItem
+	upserted  []domain.WatchHistoryItem
+	lastLimit int
+}
+
+func (s *stubHistoryRepo) Upsert(ctx context.Context, item domain.WatchHistoryItem) error {
+	s.upserted = append(s.upserted, item)
+	return nil
+}
+
+func (s *stubHistoryRepo) List(ctx context.Context, userID int64, limit int) ([]domain.WatchHistoryItem, error) {
+	s.lastLimit = limit
+	return s.items, nil
+}
+
+type stubTokenVerifier struct {
+	userID int64
+}
+
+func (s stubTokenVerifier) Verify(token string) (int64, error) {
+	return s.userID, nil
+}
+
+func TestHistoryHandler(t *testing.T) {
+	t.Run("GET /history requires authentication", func(t *testing.T) {
+		repo := &stubHistoryRepo{}
+		h := NewHistoryHandler(service.NewHistoryService(repo))
+		r := chi.NewRouter()
+		h.Routes(r)
+
+		req := httptest.NewRequest(http.MethodGet, "/history", nil)
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("status = %d, want %d", rec.Code, http.StatusUnauthorized)
+		}
+	})
+
+	t.Run("GET /history returns user items with limit", func(t *testing.T) {
+		repo := &stubHistoryRepo{
+			items: []domain.WatchHistoryItem{
+				{UserID: 42, MediaType: "film", MediaSlug: "inception", Title: "Inception", ProgressSeconds: 90, DurationSeconds: 1800},
+			},
+		}
+		h := NewHistoryHandler(service.NewHistoryService(repo))
+		r := chi.NewRouter()
+		r.Use(middleware.RequireAuth(stubTokenVerifier{userID: 42}))
+		h.Routes(r)
+
+		req := httptest.NewRequest(http.MethodGet, "/history?limit=12", nil)
+		req.Header.Set("Authorization", "Bearer valid-token")
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusOK, rec.Body.String())
+		}
+		if repo.lastLimit != 12 {
+			t.Errorf("limit = %d, want 12", repo.lastLimit)
+		}
+		var got []domain.WatchHistoryItem
+		if err := json.NewDecoder(rec.Body).Decode(&got); err != nil {
+			t.Fatalf("decode error: %v", err)
+		}
+		if len(got) != 1 || got[0].MediaSlug != "inception" {
+			t.Fatalf("got %+v, want 1 item 'inception'", got)
+		}
+	})
+
+	t.Run("POST /history records progress for authenticated user", func(t *testing.T) {
+		repo := &stubHistoryRepo{}
+		h := NewHistoryHandler(service.NewHistoryService(repo))
+		r := chi.NewRouter()
+		r.Use(middleware.RequireAuth(stubTokenVerifier{userID: 42}))
+		h.Routes(r)
+
+		body := `{"media_type":"film","media_slug":"matrix","title":"The Matrix","poster_url":"p.jpg","progress_seconds":300,"duration_seconds":7200}`
+		req := httptest.NewRequest(http.MethodPost, "/history", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer valid-token")
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusOK, rec.Body.String())
+		}
+		if len(repo.upserted) != 1 || repo.upserted[0].UserID != 42 || repo.upserted[0].MediaSlug != "matrix" {
+			t.Fatalf("unexpected upserted: %+v", repo.upserted)
+		}
+	})
+
+	t.Run("POST /history rejects invalid payload", func(t *testing.T) {
+		repo := &stubHistoryRepo{}
+		h := NewHistoryHandler(service.NewHistoryService(repo))
+		r := chi.NewRouter()
+		r.Use(middleware.RequireAuth(stubTokenVerifier{userID: 42}))
+		h.Routes(r)
+
+		req := httptest.NewRequest(http.MethodPost, "/history", strings.NewReader(`{"media_type":"invalid","media_slug":""}`))
+		req.Header.Set("Authorization", "Bearer valid-token")
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("status = %d, want %d", rec.Code, http.StatusBadRequest)
+		}
+	})
+}

@@ -74,6 +74,12 @@ type WatchlistRepository interface {
 	List(ctx context.Context, userID int64) ([]domain.Film, error)
 }
 
+// HistoryRepository persists per-user playback watch history.
+type HistoryRepository interface {
+	Upsert(ctx context.Context, item domain.WatchHistoryItem) error
+	List(ctx context.Context, userID int64, limit int) ([]domain.WatchHistoryItem, error)
+}
+
 // PasswordHasher hides the hashing algorithm from the use cases.
 type PasswordHasher interface {
 	Hash(plain string) (string, error)

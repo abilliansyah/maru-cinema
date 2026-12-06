@@ -397,4 +397,24 @@ export function mergeSearchResults(filmRes, seriesRes, query = '') {
   return merged;
 }
 
+export const history = {
+  async list(limit = 12) {
+    return fetchAPI(`/history?limit=${encodeURIComponent(limit)}`);
+  },
+
+  async record({ media_type, media_slug, title, poster_url, progress_seconds, duration_seconds }) {
+    return fetchAPI('/history', {
+      method: 'POST',
+      body: JSON.stringify({
+        media_type,
+        media_slug,
+        title,
+        poster_url,
+        progress_seconds,
+        duration_seconds,
+      }),
+    });
+  },
+};
+
 export { APIError };

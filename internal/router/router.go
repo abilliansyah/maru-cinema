@@ -25,6 +25,7 @@ type Deps struct {
 	Series         *handler.SeriesHandler
 	Auth           *handler.AuthHandler
 	Watchlist      *handler.WatchlistHandler
+	History        *handler.HistoryHandler
 	Playback       *handler.PlaybackHandler
 	Admin          *handler.AdminHandler
 	AdminKey       string
@@ -93,6 +94,9 @@ func New(deps Deps) http.Handler {
 		protected.Use(middleware.RequireAuth(deps.Tokens))
 		if deps.Watchlist != nil {
 			deps.Watchlist.Routes(protected)
+		}
+		if deps.History != nil {
+			deps.History.Routes(protected)
 		}
 		if deps.Playback != nil {
 			deps.Playback.Routes(protected)
