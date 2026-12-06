@@ -130,6 +130,14 @@ export default function Navbar() {
 
   return (
     <>
+      {isSearchOpen && (
+        <div
+          aria-hidden="true"
+          onClick={() => setIsSearchOpen(false)}
+          className="fixed inset-0 bg-black/60 backdrop-blur-sm z-40 transition-opacity duration-200"
+        />
+      )}
+
       {/* ── Main Navbar ──────────────────────────────────────────────────── */}
       <nav
         className={`fixed top-0 inset-x-0 z-50 transition-all duration-300 ${
@@ -179,7 +187,7 @@ export default function Navbar() {
             {isSearchOpen ? (
               <div ref={searchContainerRef} className="relative flex items-center">
                 <form onSubmit={handleSearchSubmit} className="flex items-center gap-1.5 sm:gap-2">
-                  <div className="relative flex items-center">
+                  <div className="relative flex items-center bg-zinc-900/95 rounded-full border border-white/[0.15] focus-within:border-rose-500/80 focus-within:ring-1 focus-within:ring-rose-500/50 shadow-lg shadow-black/60 transition-all duration-200">
                     <MagnifyingGlass weight="bold" className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-rose-400 pointer-events-none z-10" aria-hidden="true" />
                     
                     {/* Ghost text overlay for real-time predictive word completion */}
@@ -200,7 +208,7 @@ export default function Navbar() {
                       onChange={(e) => setSearchQuery(e.target.value)}
                       onKeyDown={handleKeyDown}
                       placeholder="Cari film, serial (mis: ince)..."
-                      className="w-56 sm:w-80 md:w-96 pl-9 pr-8 py-2 bg-zinc-900/95 border border-white/[0.15] rounded-full text-sm text-white placeholder-slate-500 focus:outline-none focus:border-rose-500/80 focus:ring-1 focus:ring-rose-500/50 shadow-lg shadow-black/60 transition-all duration-200 relative z-10 bg-transparent"
+                      className="w-56 sm:w-80 md:w-96 pl-9 pr-8 py-2 bg-transparent rounded-full text-sm text-white placeholder-slate-500 focus:outline-none relative z-10"
                     />
 
                     {/* Clear button */}
@@ -228,7 +236,7 @@ export default function Navbar() {
 
                 {/* Dropdown with Predictive Autocomplete & Live Results */}
                 {searchQuery.trim().length >= 2 && (
-                  <div className="absolute top-full mt-2 right-0 w-[calc(100vw-32px)] sm:w-[420px] max-w-[460px] bg-[#0c0d12]/98 border border-white/[0.12] rounded-2xl overflow-hidden shadow-2xl shadow-black/90 backdrop-blur-xl z-50 animate-in fade-in slide-in-from-top-2 duration-150">
+                  <div className="absolute top-full mt-2 right-0 w-[calc(100vw-32px)] sm:w-[420px] max-w-[460px] bg-[#0c0d12]/[0.96] border border-white/[0.12] rounded-2xl overflow-hidden shadow-2xl shadow-black/90 backdrop-blur-xl z-50 animate-in fade-in slide-in-from-top-2 duration-150">
                     
                     {/* Header: Prediksi kata pencarian selanjutnya */}
                     {predictedTitle && (
