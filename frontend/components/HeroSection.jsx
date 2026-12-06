@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useCallback, useRef } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Play, Star, SpeakerHigh, SpeakerSlash } from '@phosphor-icons/react';
 
@@ -50,13 +50,13 @@ function HeroSlide({ item, isActive, isMuted, onToggleMute }) {
     }
   }, [item, ytId, tmdbBackdrop]);
 
-  // Logic auto-run video trailer setelah 2.5 detik berada di slide yang aktif
+  // Logic auto-run video trailer setelah 2 detik berada di slide yang aktif
   useEffect(() => {
     let timer = null;
     if (isActive && ytId) {
       timer = setTimeout(() => {
         setShowVideo(true);
-      }, 2500);
+      }, 2000);
     } else {
       setShowVideo(false);
       setVideoLoaded(false);
@@ -232,7 +232,6 @@ export default function HeroSection({ initialSlides = [] }) {
   const [current, setCurrent] = useState(0);
   const [loaded, setLoaded]   = useState(initialSlides.length > 0);
   const [isMuted, setIsMuted] = useState(true);
-  const intervalRef           = useRef(null);
 
   const toggleMute = () => setIsMuted((prev) => !prev);
 
@@ -266,22 +265,20 @@ export default function HeroSection({ initialSlides = [] }) {
     return () => { active = false; };
   }, [slides.length]);
 
-  /* Auto-advance carousel setiap 40 detik */
-  const startInterval = useCallback(() => {
-    if (intervalRef.current) clearInterval(intervalRef.current);
-    intervalRef.current = setInterval(() => {
-      setCurrent((prev) => (prev + 1) % (slides.length || 1));
-    }, 40000);
-  }, [slides.length]);
+  const hasTrailer = Boolean(extractYouTubeId(slides[current]?.trailer_url));
 
+  /* Auto-advance carousel: 2s poster + 30s trailer (32s) if trailer exists, else 10s */
   useEffect(() => {
-    if (slides.length > 1) startInterval();
-    return () => clearInterval(intervalRef.current);
-  }, [slides.length, startInterval]);
+    if (slides.length <= 1) return;
+    const duration = hasTrailer ? 32000 : 10000;
+    const timer = setTimeout(() => {
+      setCurrent((prev) => (prev + 1) % slides.length);
+    }, duration);
+    return () => clearTimeout(timer);
+  }, [current, slides.length, hasTrailer]);
 
   const goTo = (idx) => {
     setCurrent(idx);
-    startInterval();
   };
 
   /* Skeleton saat data hero belum siap */
