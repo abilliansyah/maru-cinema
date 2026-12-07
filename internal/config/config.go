@@ -6,16 +6,18 @@ import (
 	"bufio"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 )
 
 // Config holds all runtime settings.
 type Config struct {
-	Addr           string
-	MySQLDSN       string
-	JWTSecret      string
-	AdminKey       string
-	AllowedOrigins []string
+	Addr              string
+	MySQLDSN          string
+	JWTSecret         string
+	AdminKey          string
+	AllowedOrigins    []string
+	SyncIntervalHours int
 }
 
 // Load reads configuration by first attempting to load .env files if present,
@@ -29,11 +31,12 @@ func Load() (Config, error) {
 // enforcing required fields and applying safe defaults without disk side-effects.
 func LoadFromEnv() (Config, error) {
 	cfg := Config{
-		Addr:           env("ADDR", ":8080"),
-		MySQLDSN:       os.Getenv("MYSQL_DSN"),
-		JWTSecret:      os.Getenv("JWT_SECRET"),
-		AdminKey:       os.Getenv("ADMIN_KEY"),
-		AllowedOrigins: splitAndTrim(env("ALLOWED_ORIGINS", "http://localhost:3000")),
+		Addr:              env("ADDR", ":8080"),
+		MySQLDSN:          os.Getenv("MYSQL_DSN"),
+		JWTSecret:         os.Getenv("JWT_SECRET"),
+		AdminKey:          os.Getenv("ADMIN_KEY"),
+		AllowedOrigins:    splitAndTrim(env("ALLOWED_ORIGINS", "http://localhost:3000")),
+		SyncIntervalHours: parseNonNegativeIntEnv("SYNC_INTERVAL_HOURS", 6),
 	}
 	if cfg.MySQLDSN == "" {
 		return Config{}, fmt.Errorf("MYSQL_DSN is required")
@@ -96,4 +99,16 @@ func splitAndTrim(csv string) []string {
 		}
 	}
 	return out
+}
+
+func parseNonNegativeIntEnv(key string, fallback int) int {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return fallback
+	}
+	v, err := strconv.Atoi(raw)
+	if err != nil || v < 0 {
+		return fallback
+	}
+	return v
 }
