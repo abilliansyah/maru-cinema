@@ -152,3 +152,171 @@ func TestRouter_CORSAllowsAdminKeyHeader(t *testing.T) {
 		t.Errorf("Access-Control-Allow-Headers = %q, want it to contain X-Admin-Key", allowHeaders)
 	}
 }
+
+type mockProfileRepo struct {
+	user domain.User
+}
+
+func (m *mockProfileRepo) ByID(_ context.Context, id int64) (domain.User, error) {
+	if id == m.user.ID {
+		return m.user, nil
+	}
+	return domain.User{}, domain.ErrUserNotFound
+}
+func (m *mockProfileRepo) ByUsername(_ context.Context, username string) (domain.User, error) {
+	if username == m.user.Username {
+		return m.user, nil
+	}
+	return domain.User{}, domain.ErrUserNotFound
+}
+func (m *mockProfileRepo) UpdateProfile(_ context.Context, userID int64, displayName, username, bio string) (domain.User, error) {
+	return m.user, nil
+}
+func (m *mockProfileRepo) ProfileStats(_ context.Context, userID int64) (domain.ProfileStats, error) {
+	return domain.ProfileStats{RatingHistogram: []domain.RatingBucket{}}, nil
+}
+
+type mockRouterLogRepo struct{}
+
+func (mockRouterLogRepo) Upsert(_ context.Context, log domain.MediaLog) (domain.MediaLog, error) {
+	return log, nil
+}
+func (mockRouterLogRepo) Delete(_ context.Context, userID int64, mediaType, mediaSlug string) error {
+	return nil
+}
+func (mockRouterLogRepo) GetByUserAndMedia(_ context.Context, userID int64, mediaType, mediaSlug string) (*domain.MediaLog, error) {
+	return nil, nil
+}
+func (mockRouterLogRepo) GetMediaStats(_ context.Context, mediaType, mediaSlug string) (domain.MediaCommunityStats, error) {
+	return domain.MediaCommunityStats{MediaType: mediaType, MediaSlug: mediaSlug}, nil
+}
+func (mockRouterLogRepo) ListMediaReviews(_ context.Context, mediaType, mediaSlug, sort string, viewerID int64, limit, offset int) ([]domain.ReviewItem, error) {
+	return []domain.ReviewItem{}, nil
+}
+func (mockRouterLogRepo) ListUserLogs(_ context.Context, userID int64, filter, mediaType, sort string, viewerID int64, limit, offset int) ([]domain.ReviewItem, error) {
+	return []domain.ReviewItem{}, nil
+}
+func (mockRouterLogRepo) SetReviewLike(_ context.Context, userID, logID int64, liked bool) (int, error) {
+	return 1, nil
+}
+func (mockRouterLogRepo) MostLiked(_ context.Context, limit int) ([]domain.MostLikedItem, error) {
+	return []domain.MostLikedItem{}, nil
+}
+func (mockRouterLogRepo) RecentReviews(_ context.Context, viewerID int64, limit int) ([]domain.ReviewItem, error) {
+	return []domain.ReviewItem{}, nil
+}
+
+type mockRouterListRepo struct {
+	list domain.UserList
+}
+
+func (m *mockRouterListRepo) Create(_ context.Context, list domain.UserList) (domain.UserList, error) {
+	return list, nil
+}
+func (m *mockRouterListRepo) Update(_ context.Context, list domain.UserList) (domain.UserList, error) {
+	return list, nil
+}
+func (m *mockRouterListRepo) Delete(_ context.Context, listID int64) error { return nil }
+func (m *mockRouterListRepo) GetByID(_ context.Context, listID int64, viewerID int64) (domain.UserList, error) {
+	if listID == m.list.ID {
+		return m.list, nil
+	}
+	return domain.UserList{}, domain.ErrListNotFound
+}
+func (m *mockRouterListRepo) ListItems(_ context.Context, listID int64, ownerUserID int64) ([]domain.ListItem, error) {
+	return []domain.ListItem{}, nil
+}
+func (m *mockRouterListRepo) BrowsePublic(_ context.Context, sort, query string, viewerID int64, limit, offset int) ([]domain.UserList, error) {
+	return []domain.UserList{m.list}, nil
+}
+func (m *mockRouterListRepo) ListByUser(_ context.Context, ownerUserID int64, includePrivate bool, viewerID int64, limit, offset int) ([]domain.UserList, error) {
+	return []domain.UserList{m.list}, nil
+}
+func (m *mockRouterListRepo) PopularLists(_ context.Context, viewerID int64, limit int) ([]domain.UserList, error) {
+	return []domain.UserList{m.list}, nil
+}
+func (m *mockRouterListRepo) AddItem(_ context.Context, item domain.ListItem) (domain.ListItem, error) {
+	return item, nil
+}
+func (m *mockRouterListRepo) RemoveItem(_ context.Context, listID int64, mediaType, mediaSlug string) error {
+	return nil
+}
+func (m *mockRouterListRepo) ReorderItems(_ context.Context, listID int64, items []domain.ListItemKey) error {
+	return nil
+}
+func (m *mockRouterListRepo) SetListLike(_ context.Context, userID, listID int64, liked bool) (int, error) {
+	return 1, nil
+}
+
+func TestRouter_CommunityAndListsRoutes(t *testing.T) {
+	profileRepo := &mockProfileRepo{
+		user: domain.User{ID: 42, Username: "alice", DisplayName: "Alice", Email: "alice@example.com"},
+	}
+	filmRepo := &mockFilmRepo{film: domain.Film{ID: 1, Slug: "test-film", Title: "Test Film", Licensed: true}}
+	listRepo := &mockRouterListRepo{
+		list: domain.UserList{ID: 1, UserID: 42, Title: "Favorites", IsPublic: true, PosterURLs: []string{}},
+	}
+
+	profileHandler := handler.NewProfileHandler(service.NewProfileService(profileRepo))
+	logHandler := handler.NewLogHandler(service.NewLogService(mockRouterLogRepo{}, filmRepo, nil, profileRepo))
+	listHandler := handler.NewListHandler(service.NewListService(listRepo, filmRepo, nil, profileRepo))
+
+	r := router.New(router.Deps{
+		Profile:        profileHandler,
+		Log:            logHandler,
+		List:           listHandler,
+		Tokens:         &mockTokenVerifier{validToken: "valid-jwt-token", userID: 42},
+		AllowedOrigins: []string{"*"},
+	})
+
+	t.Run("GET /lists/me requires auth and does not collide with /lists/{id}", func(t *testing.T) {
+		reqUnauth := httptest.NewRequest(http.MethodGet, "/lists/me", nil)
+		recUnauth := httptest.NewRecorder()
+		r.ServeHTTP(recUnauth, reqUnauth)
+		if recUnauth.Code != http.StatusUnauthorized {
+			t.Fatalf("unauth /lists/me status = %d, want 401; body = %s", recUnauth.Code, recUnauth.Body.String())
+		}
+
+		reqAuth := httptest.NewRequest(http.MethodGet, "/lists/me", nil)
+		reqAuth.Header.Set("Authorization", "Bearer valid-jwt-token")
+		recAuth := httptest.NewRecorder()
+		r.ServeHTTP(recAuth, reqAuth)
+		if recAuth.Code != http.StatusOK {
+			t.Fatalf("auth /lists/me status = %d, want 200; body = %s", recAuth.Code, recAuth.Body.String())
+		}
+	})
+
+	t.Run("GET /lists/1 works publicly via OptionalAuth", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/lists/1", nil)
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET /lists/1 status = %d, want 200; body = %s", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("profile and community routes are wired", func(t *testing.T) {
+		for _, path := range []string{"/users/alice", "/community/most-liked", "/community/popular-lists"} {
+			req := httptest.NewRequest(http.MethodGet, path, nil)
+			rec := httptest.NewRecorder()
+			r.ServeHTTP(rec, req)
+			if rec.Code != http.StatusOK {
+				t.Errorf("GET %s status = %d, want 200", path, rec.Code)
+			}
+		}
+
+		reqMe := httptest.NewRequest(http.MethodGet, "/auth/me", nil)
+		recMe := httptest.NewRecorder()
+		r.ServeHTTP(recMe, reqMe)
+		if recMe.Code != http.StatusUnauthorized {
+			t.Errorf("unauth GET /auth/me status = %d, want 401", recMe.Code)
+		}
+
+		reqLog := httptest.NewRequest(http.MethodPut, "/logs/film/test-film", strings.NewReader(`{"watched":true}`))
+		recLog := httptest.NewRecorder()
+		r.ServeHTTP(recLog, reqLog)
+		if recLog.Code != http.StatusUnauthorized {
+			t.Errorf("unauth PUT /logs/film/test-film status = %d, want 401", recLog.Code)
+		}
+	})
+}

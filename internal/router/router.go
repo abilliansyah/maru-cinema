@@ -27,6 +27,9 @@ type Deps struct {
 	Watchlist      *handler.WatchlistHandler
 	History        *handler.HistoryHandler
 	Playback       *handler.PlaybackHandler
+	Profile        *handler.ProfileHandler
+	Log            *handler.LogHandler
+	List           *handler.ListHandler
 	Admin          *handler.AdminHandler
 	AdminKey       string
 	DB             DBPinger
@@ -69,7 +72,7 @@ func New(deps Deps) http.Handler {
 		}
 	})
 
-	// Public catalog routes with generous rate limit (120 requests per minute)
+	// Public catalog & profile routes with generous rate limit (120 requests per minute)
 	r.Group(func(catalogRouter chi.Router) {
 		catalogRouter.Use(middleware.RateLimit(120, 1*time.Minute))
 		if deps.Catalog != nil {
@@ -77,6 +80,21 @@ func New(deps Deps) http.Handler {
 		}
 		if deps.Series != nil {
 			deps.Series.Routes(catalogRouter)
+		}
+		if deps.Profile != nil {
+			deps.Profile.PublicRoutes(catalogRouter)
+		}
+	})
+
+	// Optional-auth community routes (120 requests per minute)
+	r.Group(func(optRouter chi.Router) {
+		optRouter.Use(middleware.RateLimit(120, 1*time.Minute))
+		optRouter.Use(middleware.OptionalAuth(deps.Tokens))
+		if deps.Log != nil {
+			deps.Log.OptionalAuthRoutes(optRouter)
+		}
+		if deps.List != nil {
+			deps.List.OptionalAuthRoutes(optRouter)
 		}
 	})
 
@@ -103,6 +121,15 @@ func New(deps Deps) http.Handler {
 		}
 		if deps.Series != nil {
 			deps.Series.PlaybackRoutes(protected)
+		}
+		if deps.Profile != nil {
+			deps.Profile.ProtectedRoutes(protected)
+		}
+		if deps.Log != nil {
+			deps.Log.ProtectedRoutes(protected)
+		}
+		if deps.List != nil {
+			deps.List.ProtectedRoutes(protected)
 		}
 	})
 

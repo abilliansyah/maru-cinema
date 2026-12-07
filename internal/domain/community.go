@@ -225,7 +225,14 @@ type ListItem struct {
 	Position    int       `json:"position"`
 	Note        string    `json:"note"`
 	OwnerRating *float64  `json:"owner_rating"`
+	OwnerLiked  bool      `json:"owner_liked"`
 	AddedAt     time.Time `json:"added_at"`
+}
+
+// ListItemKey identifies a media entry within a custom list for reordering.
+type ListItemKey struct {
+	MediaType string `json:"media_type"`
+	MediaSlug string `json:"media_slug"`
 }
 
 // ListDetail extends UserList with its ordered items.
