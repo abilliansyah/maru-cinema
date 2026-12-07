@@ -1,13 +1,15 @@
 'use client';
 
-import { useEffect, useState, useRef } from 'react';
+import { useCallback, useEffect, useState, useRef } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Image from 'next/image';
 import Link from 'next/link';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
-import { series, watchlist } from '@/lib/api';
+import { logs, series, watchlist } from '@/lib/api';
 import { useAuth } from '@/hooks/useAuth';
+import MediaActionBar from '@/components/community/MediaActionBar';
+import CommunityReviewsSection from '@/components/community/CommunityReviewsSection';
 import Hls from 'hls.js';
 import {
   Play,
@@ -42,6 +44,24 @@ export default function SeriesDetailPage() {
   const [activeSeason, setActiveSeason] = useState(1);
   const [inWatchlist, setInWatchlist] = useState(false);
   const [watchlistLoading, setWatchlistLoading] = useState(false);
+  const [communityStats, setCommunityStats] = useState(null);
+  const [communityRefreshKey, setCommunityRefreshKey] = useState(0);
+  const [logModalOpen, setLogModalOpen] = useState(false);
+
+  const fetchCommunityStats = useCallback(async () => {
+    if (!slug) return;
+    try {
+      const stats = await logs.getCommunity('series', slug);
+      setCommunityStats(stats);
+    } catch {
+      // Community stats are non-blocking for series detail rendering
+    }
+  }, [slug]);
+
+  const refreshCommunity = useCallback(async () => {
+    await fetchCommunityStats();
+    setCommunityRefreshKey((k) => k + 1);
+  }, [fetchCommunityStats]);
 
   // Playback state
   const [activeEpisode, setActiveEpisode] = useState(null); // { seasonNumber, episodeNumber, name, stillPath }
@@ -113,6 +133,12 @@ export default function SeriesDetailPage() {
       .catch(() => {});
     return () => { active = false; };
   }, [isAuthenticated, slug]);
+
+  useEffect(() => {
+    if (slug) {
+      fetchCommunityStats();
+    }
+  }, [slug, isAuthenticated, fetchCommunityStats]);
 
   const handleWatchlistToggle = async () => {
     if (!isAuthenticated) {
@@ -640,6 +666,21 @@ export default function SeriesDetailPage() {
           </div>
         </div>
 
+        {/* Letterboxd Community Action Bar */}
+        <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-10 mt-5">
+          <MediaActionBar
+            mediaType="series"
+            mediaSlug={seriesData.slug || slug}
+            title={seriesData.title}
+            posterUrl={seriesData.poster_path || seriesData.backdrop_path || null}
+            releaseYear={seriesData.first_air_year}
+            myLog={communityStats?.my_log || null}
+            onLogUpdated={refreshCommunity}
+            logModalOpen={logModalOpen}
+            onLogModalOpenChange={setLogModalOpen}
+          />
+        </div>
+
         {/* Video Player Section */}
         {activeEpisode && (
           <div ref={playerContainerRef} className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-10 mt-6 mb-10">
@@ -961,6 +1002,17 @@ export default function SeriesDetailPage() {
               })}
             </div>
           )}
+        </div>
+
+        {/* Community Reviews Section */}
+        <div className="mt-12">
+          <CommunityReviewsSection
+            mediaType="series"
+            mediaSlug={seriesData.slug || slug}
+            communityStats={communityStats}
+            onOpenLogModal={() => setLogModalOpen(true)}
+            refreshKey={communityRefreshKey}
+          />
         </div>
       </main>
       <Footer />

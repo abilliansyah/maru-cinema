@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Image from 'next/image';
 import Link from 'next/link';
@@ -15,9 +15,11 @@ import {
 } from '@phosphor-icons/react';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
-import { catalog } from '@/lib/api';
+import { catalog, logs } from '@/lib/api';
 import { useAuth } from '@/hooks/useAuth';
 import { useWatchlist } from '@/hooks/useWatchlist';
+import MediaActionBar from '@/components/community/MediaActionBar';
+import CommunityReviewsSection from '@/components/community/CommunityReviewsSection';
 
 /* ─── Skeleton ─────────────────────────────────────────────────────────── */
 function FilmDetailSkeleton() {
@@ -81,6 +83,24 @@ export default function FilmDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [watchlistLoading, setWatchlistLoading] = useState(false);
+  const [communityStats, setCommunityStats] = useState(null);
+  const [communityRefreshKey, setCommunityRefreshKey] = useState(0);
+  const [logModalOpen, setLogModalOpen] = useState(false);
+
+  const fetchCommunityStats = useCallback(async () => {
+    if (!params.slug) return;
+    try {
+      const stats = await logs.getCommunity('film', params.slug);
+      setCommunityStats(stats);
+    } catch {
+      // Community stats are non-blocking for film detail rendering
+    }
+  }, [params.slug]);
+
+  const refreshCommunity = useCallback(async () => {
+    await fetchCommunityStats();
+    setCommunityRefreshKey((k) => k + 1);
+  }, [fetchCommunityStats]);
 
   useEffect(() => {
     async function fetchFilm() {
@@ -108,6 +128,12 @@ export default function FilmDetailPage() {
       fetchFilm();
     }
   }, [params.slug]);
+
+  useEffect(() => {
+    if (params.slug) {
+      fetchCommunityStats();
+    }
+  }, [params.slug, isAuthenticated, fetchCommunityStats]);
 
   const handleWatchlistToggle = async () => {
     if (!isAuthenticated) {
@@ -321,9 +347,33 @@ export default function FilmDetailPage() {
                   Bagikan
                 </button>
               </div>
+
+              {/* Letterboxd Community Action Bar */}
+              <div className="pt-2">
+                <MediaActionBar
+                  mediaType="film"
+                  mediaSlug={film.slug}
+                  title={film.title}
+                  posterUrl={backdropSrc}
+                  releaseYear={film.release_year}
+                  myLog={communityStats?.my_log || null}
+                  onLogUpdated={refreshCommunity}
+                  logModalOpen={logModalOpen}
+                  onLogModalOpenChange={setLogModalOpen}
+                />
+              </div>
             </div>
           </div>
         </div>
+
+        {/* ── Community Reviews Section ─────────────────────────────── */}
+        <CommunityReviewsSection
+          mediaType="film"
+          mediaSlug={film.slug}
+          communityStats={communityStats}
+          onOpenLogModal={() => setLogModalOpen(true)}
+          refreshKey={communityRefreshKey}
+        />
 
         {/* ── Trailer Section ───────────────────────────────────────── */}
         {film.trailer_url && (
