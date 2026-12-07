@@ -177,6 +177,7 @@ export const catalog = {
       limit: params.limit || 20,
       offset: params.offset || 0,
       ...(params.genre && { genre: params.genre }),
+      ...(params.sort && { sort: params.sort }),
     }).toString();
     
     return fetchAPI(`/films?${queryString}`);
@@ -190,6 +191,7 @@ export const catalog = {
       limit,
       offset,
       ...(params.genre && { genre: params.genre }),
+      ...(params.sort && { sort: params.sort }),
     }).toString();
 
     const { data, headers } = await fetchAPI(`/films?${queryString}`, { includeHeaders: true });

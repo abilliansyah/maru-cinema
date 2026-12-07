@@ -42,6 +42,7 @@ func (h *CatalogHandler) list(w http.ResponseWriter, r *http.Request) {
 		GenreSlug: r.URL.Query().Get("genre"),
 		YearFrom:  yearFrom,
 		YearTo:    yearTo,
+		Sort:      strings.TrimSpace(r.URL.Query().Get("sort")),
 		Limit:     atoiDefault(r.URL.Query().Get("limit"), 20),
 		Offset:    atoiDefault(r.URL.Query().Get("offset"), 0),
 	}

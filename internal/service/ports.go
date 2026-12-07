@@ -24,6 +24,7 @@ type FilmFilter struct {
 	GenreSlug string
 	YearFrom  int
 	YearTo    int
+	Sort      string
 	Limit     int
 	Offset    int
 }

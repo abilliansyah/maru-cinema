@@ -96,9 +96,13 @@ func buildFilmFilterClauses(filter service.FilmFilter) (joins string, where stri
 // List returns published films matching the filter.
 func (s *FilmStore) List(ctx context.Context, filter service.FilmFilter) ([]domain.Film, error) {
 	joins, where, args := buildFilmFilterClauses(filter)
+	orderBy := " ORDER BY f.release_year DESC, f.published_at DESC"
+	if filter.Sort == "recent" {
+		orderBy = " ORDER BY f.published_at DESC, f.id DESC"
+	}
 	query := `
 		SELECT f.id, f.slug, f.title, f.synopsis, f.poster_url, f.trailer_url, f.stream_url, f.release_year, f.runtime_min, COALESCE(f.vote_average, 7.5), f.licensed, f.published_at
-		FROM films f` + joins + where + ` ORDER BY f.release_year DESC, f.published_at DESC LIMIT ? OFFSET ?`
+		FROM films f` + joins + where + orderBy + ` LIMIT ? OFFSET ?`
 
 	args = append(args, clampLimit(filter.Limit), max(filter.Offset, 0))
 
@@ -143,17 +147,37 @@ var fulltextOperatorReplacer = strings.NewReplacer(
 	"@", " ",
 )
 
+// innodbDefaultStopwords mirrors MySQL InnoDB's built-in FULLTEXT stopword list.
+// Requiring these with '+' in BOOLEAN MODE causes searches like "the sixth" or "lord of the rings"
+// to miss exact matches because InnoDB does not index stopwords.
+var innodbDefaultStopwords = map[string]struct{}{
+	"a": {}, "about": {}, "an": {}, "are": {}, "as": {}, "at": {},
+	"be": {}, "by": {}, "com": {}, "de": {}, "en": {}, "for": {},
+	"from": {}, "how": {}, "i": {}, "in": {}, "is": {}, "it": {},
+	"la": {}, "of": {}, "on": {}, "or": {}, "that": {}, "the": {},
+	"this": {}, "to": {}, "was": {}, "what": {}, "when": {}, "where": {},
+	"who": {}, "will": {}, "with": {}, "und": {}, "www": {},
+}
+
 // buildFulltextBooleanQuery sanitizes user input for MySQL FULLTEXT BOOLEAN MODE
-// by stripping boolean operators and formatting each token as +<token>*.
+// by stripping boolean operators, skipping InnoDB stopwords and tokens shorter than
+// InnoDB's 3-char minimum token size, and formatting each remaining token as +<token>*.
 func buildFulltextBooleanQuery(q string) string {
 	sanitized := fulltextOperatorReplacer.Replace(q)
 	fields := strings.Fields(sanitized)
 	if len(fields) == 0 {
 		return ""
 	}
-	tokens := make([]string, len(fields))
-	for i, f := range fields {
-		tokens[i] = "+" + f + "*"
+	tokens := make([]string, 0, len(fields))
+	for _, f := range fields {
+		low := strings.ToLower(f)
+		if len([]rune(low)) < 3 {
+			continue
+		}
+		if _, isStopword := innodbDefaultStopwords[low]; isStopword {
+			continue
+		}
+		tokens = append(tokens, "+"+f+"*")
 	}
 	return strings.Join(tokens, " ")
 }

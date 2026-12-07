@@ -269,7 +269,7 @@ export default function Home() {
       community.recentReviews(6).catch(() => []),
       community.popularLists(6).catch(() => []),
       seriesApi.list({ limit: 20 }).catch(() => []),
-      catalog.list({ limit: 24, offset: 0 }).catch(() => []),
+      catalog.list({ limit: 24, offset: 0, sort: 'recent' }).catch(() => []),
     ])
       .then(([featured, mostLikedRes, reviewsRes, listsRes, seriesRes, catalogRes]) => {
         if (!active) return;
