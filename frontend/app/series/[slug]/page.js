@@ -13,6 +13,7 @@ import CommunityReviewsSection from '@/components/community/CommunityReviewsSect
 import Hls from 'hls.js';
 import {
   Play,
+  Pause,
   Star,
   Calendar,
   Television,
@@ -526,14 +527,14 @@ export default function SeriesDetailPage() {
     return (
       <>
         <Navbar />
-        <main className="min-h-screen bg-slate-950 flex items-center justify-center px-4">
+        <main className="min-h-screen bg-[#0b0c0f] flex items-center justify-center px-4">
           <div className="text-center max-w-md">
-            <Television weight="thin" className="w-16 h-16 text-rose-500 mx-auto mb-3" />
+            <Television weight="thin" className="w-16 h-16 text-zinc-500 mx-auto mb-3" />
             <h1 className="text-xl font-bold text-white mb-2">Series Tidak Ditemukan</h1>
-            <p className="text-slate-400 text-sm mb-6">{error || 'Detail serial tidak dapat dimuat.'}</p>
+            <p className="text-zinc-400 text-sm mb-6">{error || 'Detail serial tidak dapat dimuat.'}</p>
             <Link
               href="/series"
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-medium transition-colors"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-md bg-[#e11d48] hover:bg-[#be123c] text-white text-sm font-semibold transition-colors"
             >
               <ArrowLeft weight="bold" className="w-4 h-4" />
               Kembali ke Katalog Series
@@ -705,12 +706,12 @@ export default function SeriesDetailPage() {
 
         {/* Video Player Section */}
         {activeEpisode && (
-          <div ref={playerContainerRef} className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-10 mt-6 mb-10">
-            <div className="rounded overflow-hidden bg-black border border-white/[0.08] shadow-2xl relative">
+          <div ref={playerContainerRef} className="max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 mt-8 mb-10">
+            <div className="rounded-lg overflow-hidden bg-black border border-white/[0.08] shadow-2xl relative">
               {/* Header Bar */}
-              <div className="flex items-center justify-between px-5 py-3 bg-[#141414] border-b border-white/[0.08]">
+              <div className="flex items-center justify-between px-5 py-3 bg-[#14181c] border-b border-white/[0.08]">
                 <div className="flex items-center gap-3 min-w-0">
-                  <span className="px-2 py-0.5 rounded bg-[#E50914] text-[11px] font-bold text-white uppercase tracking-wider">
+                  <span className="px-2 py-0.5 rounded bg-[#e11d48] text-[11px] font-bold text-white uppercase tracking-wider">
                     S{activeEpisode.seasonNumber} : E{activeEpisode.episodeNumber}
                   </span>
                   <h2 className="text-white text-sm font-semibold truncate">
@@ -764,9 +765,9 @@ export default function SeriesDetailPage() {
                 {/* Loading Overlay */}
                 {playerLoading && (
                   <div className="absolute inset-0 flex flex-col items-center justify-center bg-black z-10">
-                    <div className="w-12 h-12 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin mb-3" />
+                    <div className="w-10 h-10 border-2 border-zinc-700 border-t-[#e11d48] rounded-full animate-spin mb-3" />
                     <p className="text-white text-sm font-medium">Menghubungkan ke streaming server...</p>
-                    <p className="text-slate-400 text-xs mt-1">Mengambil HLS stream 1080p resmi</p>
+                    <p className="text-zinc-400 text-xs mt-1">Mengambil HLS stream 1080p resmi</p>
                   </div>
                 )}
 
@@ -776,7 +777,7 @@ export default function SeriesDetailPage() {
                     <p className="text-rose-400 text-sm font-semibold mb-3">{playerError}</p>
                     <button
                       onClick={() => handlePlayEpisode(activeEpisode.seasonNumber, activeEpisode.episodeNumber)}
-                      className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium"
+                      className="px-4 py-2 rounded-md bg-[#e11d48] hover:bg-[#be123c] text-white text-xs font-semibold transition-colors"
                     >
                       Coba Muat Ulang
                     </button>
@@ -802,10 +803,10 @@ export default function SeriesDetailPage() {
                       </div>
                     )}
 
-                    {/* Skip Toast Animation */}
+                    {/* Skip Toast */}
                     {skipFeedback && (
                       <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                        <div className="px-5 py-2.5 rounded-full bg-black/80 backdrop-blur-md text-white font-bold text-lg animate-ping">
+                        <div className="px-4 py-2 rounded-md bg-black/80 border border-white/10 text-white font-semibold text-base">
                           {skipFeedback.text}
                         </div>
                       </div>
@@ -816,30 +817,35 @@ export default function SeriesDetailPage() {
 
               {/* Minimal Bottom Controller when playing */}
               {streamURL && (
-                <div className="p-4 bg-slate-950/95 border-t border-slate-800">
+                <div className="p-4 bg-[#14181c] border-t border-white/[0.08]">
                   {/* Progress Bar */}
                   <div
                     onClick={handleSeek}
-                    className="relative w-full h-2 bg-slate-800 rounded-full cursor-pointer overflow-hidden mb-3 group"
+                    className="relative w-full h-1.5 bg-zinc-800 rounded-full cursor-pointer overflow-hidden mb-3 group"
                   >
                     <div
-                      className="absolute top-0 bottom-0 left-0 bg-slate-700/60 rounded-full"
+                      className="absolute top-0 bottom-0 left-0 bg-zinc-600/70 rounded-full"
                       style={{ width: `${(bufferedEnd / (duration || 1)) * 100}%` }}
                     />
                     <div
-                      className="absolute top-0 bottom-0 left-0 bg-indigo-600 rounded-full group-hover:bg-indigo-500 transition-colors"
+                      className="absolute top-0 bottom-0 left-0 bg-[#e11d48] rounded-full transition-colors"
                       style={{ width: `${(currentTime / (duration || 1)) * 100}%` }}
                     />
                   </div>
 
                   {/* Buttons Row */}
-                  <div className="flex items-center justify-between text-slate-300">
+                  <div className="flex items-center justify-between text-zinc-300">
                     <div className="flex items-center gap-3">
                       <button
                         onClick={togglePlay}
-                        className="p-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white transition-colors"
+                        aria-label={playing ? 'Jeda' : 'Putar'}
+                        className="p-2 rounded-md bg-[#e11d48] hover:bg-[#be123c] text-white transition-colors"
                       >
-                        <Play weight="fill" className={`w-4 h-4 ${playing ? 'opacity-0' : 'opacity-100'}`} />
+                        {playing ? (
+                          <Pause weight="fill" className="w-4 h-4" />
+                        ) : (
+                          <Play weight="fill" className="w-4 h-4" />
+                        )}
                       </button>
                       <button onClick={() => handleSkip(-10)} className="hover:text-white transition-colors">
                         <ArrowCounterClockwise weight="bold" className="w-5 h-5" />
@@ -924,11 +930,11 @@ export default function SeriesDetailPage() {
         )}
 
         {/* Seasons & Episodes Section */}
-        <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-10 mt-10">
+        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 mt-12 pt-10 border-t border-white/[0.07]">
           {/* Season Selector */}
-          <div className="flex items-center justify-between border-b border-white/[0.06] pb-4 mb-6 flex-wrap gap-4">
-            <h2 className="text-lg font-bold text-white tracking-tight flex items-center gap-2">
-              <Television weight="bold" className="w-5 h-5 text-[#E50914]" />
+          <div className="flex items-center justify-between pb-4 mb-6 flex-wrap gap-4">
+            <h2 className="text-base font-bold text-white tracking-tight flex items-center gap-2">
+              <span className="w-1 h-5 rounded-sm bg-[#e11d48]" />
               Daftar Episode
             </h2>
 
@@ -938,10 +944,10 @@ export default function SeriesDetailPage() {
                   <button
                     key={s.id || s.season_number}
                     onClick={() => handleSelectSeason(s.season_number)}
-                    className={`px-4 py-2 rounded text-xs font-semibold whitespace-nowrap transition-all ${
+                    className={`px-3.5 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap transition-colors ${
                       activeSeason === s.season_number
-                        ? 'bg-[#E50914] text-white'
-                        : 'bg-zinc-900 border border-white/[0.08] text-slate-400 hover:text-white hover:bg-zinc-800'
+                        ? 'bg-[#e11d48] text-white'
+                        : 'bg-[#14181c] border border-white/[0.08] text-zinc-400 hover:text-white hover:bg-[#1c2228]'
                     }`}
                   >
                     Season {s.season_number}
@@ -953,12 +959,12 @@ export default function SeriesDetailPage() {
 
           {/* Episodes List Grid */}
           {episodesList.length === 0 ? (
-            <div className="text-center py-16 bg-slate-900/40 rounded-2xl border border-slate-800/60">
-              <Clock weight="thin" className="w-12 h-12 text-slate-600 mx-auto mb-2" />
-              <p className="text-slate-400 text-sm">Episode untuk season ini sedang disiapkan.</p>
+            <div className="text-center py-16 bg-[#14181c] rounded-lg border border-white/[0.08]">
+              <Clock weight="thin" className="w-10 h-10 text-zinc-600 mx-auto mb-2" />
+              <p className="text-zinc-400 text-sm">Episode untuk season ini sedang disiapkan.</p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
               {episodesList.map((ep) => {
                 const isSelected =
                   activeEpisode?.seasonNumber === activeSeason &&
@@ -968,54 +974,54 @@ export default function SeriesDetailPage() {
                   <div
                     key={ep.id || ep.episode_number}
                     onClick={() => handlePlayEpisode(activeSeason, ep.episode_number, ep)}
-                    className={`group relative rounded-xl overflow-hidden bg-slate-900 border transition-all duration-300 cursor-pointer ${
+                    className={`group relative rounded-lg overflow-hidden bg-[#14181c] border transition-colors cursor-pointer ${
                       isSelected
-                        ? 'border-indigo-500 ring-2 ring-indigo-500/30 bg-slate-850'
-                        : 'border-slate-800/80 hover:border-slate-700 hover:bg-slate-850 hover:shadow-xl'
+                        ? 'border-[#e11d48] ring-1 ring-[#e11d48]/40'
+                        : 'border-white/[0.08] hover:border-white/25'
                     }`}
                   >
                     {/* Thumbnail */}
-                    <div className="relative aspect-video bg-slate-800 overflow-hidden">
+                    <div className="relative aspect-video bg-zinc-950 overflow-hidden">
                       {ep.still_path ? (
                         <Image
                           src={ep.still_path}
                           alt={ep.name}
                           fill
-                          className="object-cover group-hover:scale-105 transition-transform duration-300"
+                          className="object-cover"
                           sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 25vw"
                         />
                       ) : (
-                        <div className="w-full h-full flex items-center justify-center text-slate-600">
-                          <Television weight="thin" className="w-12 h-12 text-indigo-400/50" />
+                        <div className="w-full h-full flex items-center justify-center text-zinc-600">
+                          <Television weight="thin" className="w-10 h-10" />
                         </div>
                       )}
 
                       {/* Episode Badge */}
-                      <div className="absolute top-2 left-2 px-2 py-0.5 rounded bg-black/80 backdrop-blur-sm text-[11px] font-bold text-white">
+                      <div className="absolute top-2 left-2 px-2 py-0.5 rounded bg-black/85 text-[11px] font-semibold text-white tabular-nums">
                         EP {ep.episode_number}
                       </div>
 
                       {/* Duration */}
                       {ep.runtime_min > 0 && (
-                        <div className="absolute bottom-2 right-2 px-2 py-0.5 rounded bg-black/80 backdrop-blur-sm text-[11px] font-medium text-slate-300">
+                        <div className="absolute bottom-2 right-2 px-2 py-0.5 rounded bg-black/85 text-[11px] font-medium text-zinc-300 tabular-nums">
                           {ep.runtime_min}m
                         </div>
                       )}
 
                       {/* Play Hover Overlay */}
-                      <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
-                        <div className="p-3 rounded-full bg-indigo-600 text-white shadow-lg">
-                          <Play weight="fill" className="w-5 h-5" />
+                      <div className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
+                        <div className="p-2.5 rounded-full bg-[#e11d48] text-white shadow-lg">
+                          <Play weight="fill" className="w-4 h-4" />
                         </div>
                       </div>
                     </div>
 
                     {/* Info */}
                     <div className="p-3.5">
-                      <h3 className="text-white font-semibold text-sm line-clamp-1 group-hover:text-indigo-400 transition-colors mb-1">
+                      <h3 className="text-white font-semibold text-sm line-clamp-1 group-hover:text-rose-400 transition-colors mb-1">
                         {ep.name || `Episode ${ep.episode_number}`}
                       </h3>
-                      <p className="text-slate-400 text-xs line-clamp-2 leading-relaxed">
+                      <p className="text-zinc-400 text-xs line-clamp-2 leading-relaxed">
                         {ep.overview || 'Tonton episode lengkap ini sekarang.'}
                       </p>
                     </div>

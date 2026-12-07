@@ -98,7 +98,7 @@ export default function StarRating({
                 <Star
                   size={size}
                   weight="fill"
-                  className="absolute inset-0 text-[#f59e0b] drop-shadow-[0_0_6px_rgba(245,158,11,0.35)] transition-transform duration-150"
+                  className="absolute inset-0 text-[#f59e0b]"
                   aria-hidden="true"
                 />
               )}
@@ -106,7 +106,7 @@ export default function StarRating({
                 <StarHalf
                   size={size}
                   weight="fill"
-                  className="absolute inset-0 text-[#f59e0b] drop-shadow-[0_0_6px_rgba(245,158,11,0.35)] transition-transform duration-150"
+                  className="absolute inset-0 text-[#f59e0b]"
                   aria-hidden="true"
                 />
               )}
@@ -129,7 +129,7 @@ export default function StarRating({
               onMouseMove={(e) => setHoverValue(computeSlotRating(e, slot))}
               onClick={(e) => handleSelect(computeSlotRating(e, slot))}
               aria-label={`Beri rating ${slot} bintang`}
-              className="inline-flex items-center p-0.5 rounded cursor-pointer transition-transform duration-150 hover:scale-110 focus:outline-none"
+              className="inline-flex items-center p-0.5 rounded cursor-pointer focus:outline-none"
             >
               {starContent}
             </button>

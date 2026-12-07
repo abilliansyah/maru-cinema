@@ -15,14 +15,14 @@ function WatchlistSkeleton() {
   return (
     <>
       <Navbar />
-      <main className="min-h-screen bg-black pt-20 pb-16">
-        <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8">
+      <main className="min-h-screen bg-[#0b0c0f] pt-20 pb-16">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8">
           {/* Header skeleton */}
           <div className="mb-6">
             <div className="h-6 w-40 bg-zinc-800 rounded animate-pulse" />
           </div>
           {/* Grid skeleton */}
-          <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-2 sm:gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 sm:gap-4">
             {Array.from({ length: 12 }).map((_, i) => (
               <div key={i} className="bg-zinc-900 animate-pulse rounded overflow-hidden">
                 <div className="aspect-[2/3] bg-zinc-800" />
@@ -54,7 +54,7 @@ function EmptyWatchlist() {
       </div>
       <Link
         href="/"
-        className="inline-flex items-center gap-2 px-5 py-2.5 rounded bg-[#E50914] hover:bg-red-500 text-white font-bold text-sm transition-colors duration-200"
+        className="inline-flex items-center gap-2 px-5 py-2.5 rounded-md bg-[#e11d48] hover:bg-[#be123c] text-white font-semibold text-sm transition-colors"
       >
         <Play weight="fill" className="w-4 h-4" />
         Jelajahi Film
@@ -127,8 +127,8 @@ export default function WatchlistPage() {
   return (
     <>
       <Navbar />
-      <main className="min-h-screen bg-black pt-20 pb-16">
-        <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8">
+      <main className="min-h-screen bg-[#0b0c0f] pt-20 pb-16">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8">
           {/* ── Header ──────────────────────────────────────────────── */}
           <div className="mb-6 flex items-center gap-3">
             <h1 className="text-xl font-bold text-white">Daftar Tonton</h1>
@@ -150,7 +150,7 @@ export default function WatchlistPage() {
           {items.length === 0 ? (
             <EmptyWatchlist />
           ) : (
-            <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 gap-2 sm:gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 sm:gap-4">
               {items.map((item) => (
                 <FilmCard key={`${item.type || 'film'}-${item.slug}`} film={item} />
               ))}

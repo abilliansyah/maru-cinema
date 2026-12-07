@@ -110,7 +110,7 @@ export default function FilmsPage() {
                 <p className="text-sm mb-5">{error}</p>
                 <button
                   onClick={() => handlePageChange(page)}
-                  className="px-5 py-2 bg-[#E50914] hover:bg-[#c4080f] text-white rounded text-sm font-medium transition-colors duration-200"
+                  className="px-5 py-2 bg-[#e11d48] hover:bg-[#be123c] text-white rounded-md text-sm font-medium transition-colors"
                 >
                   Coba Lagi
                 </button>
@@ -163,8 +163,8 @@ export default function FilmsPage() {
                         onClick={() => handlePageChange(p)}
                         className={`w-9 h-9 rounded text-sm font-semibold transition-colors duration-200 ${
                           isActive
-                            ? 'bg-[#E50914] text-white'
-                            : 'bg-zinc-900 border border-white/[0.08] text-slate-400 hover:text-white hover:bg-zinc-800'
+                            ? 'bg-[#e11d48] text-white'
+                            : 'bg-[#14181c] border border-white/[0.08] text-zinc-400 hover:text-white hover:bg-zinc-800'
                         }`}
                       >
                         {p}

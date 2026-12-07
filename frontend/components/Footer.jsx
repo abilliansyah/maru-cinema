@@ -19,9 +19,9 @@ const NAV_COL = [
   {
     heading: 'Akun',
     links: [
-      { href: '/login',    label: 'Masuk'       },
-      { href: '/register', label: 'Daftar Baru' },
-      { href: '/watchlist', label: 'Watchlist'  },
+      { href: '/login',    label: 'Masuk'          },
+      { href: '/register', label: 'Daftar Baru'    },
+      { href: '/lists',    label: 'List Komunitas' },
     ],
   },
 ];
@@ -43,7 +43,7 @@ export default function Footer() {
           {/* Brand */}
           <div className="flex-shrink-0">
             <Link href="/" className="group select-none">
-              <span className="font-cinematic text-2xl font-black tracking-[0.12em] text-transparent bg-clip-text bg-gradient-to-r from-rose-500 to-amber-400 group-hover:from-rose-400 group-hover:to-amber-300 transition-all duration-300">
+              <span className="font-cinematic text-2xl font-black tracking-[0.14em] text-white group-hover:text-rose-400 transition-colors">
                 MARU
               </span>
             </Link>
@@ -106,12 +106,9 @@ export default function Footer() {
         </div>
 
         {/* Bottom bar */}
-        <div className="mt-8 pt-6 border-t border-white/[0.04] flex flex-col sm:flex-row justify-between items-center gap-2">
-          <p className="text-slate-500 text-xs">
+        <div className="mt-8 pt-6 border-t border-white/[0.06] flex flex-col sm:flex-row justify-between items-center gap-2">
+          <p className="text-zinc-500 text-xs">
             © {year} MARU Cinema. Hak cipta dilindungi undang-undang.
-          </p>
-          <p className="text-slate-600 text-xs">
-            Dibuat dengan Next.js &amp; Tailwind CSS
           </p>
         </div>
       </div>

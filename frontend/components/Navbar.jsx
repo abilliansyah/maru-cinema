@@ -183,29 +183,29 @@ export default function Navbar() {
       >
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
 
-          {/* MARU Logo - Simple & Bold */}
+          {/* MARU Logo - Crisp Editorial Wordmark */}
           <Link
             href="/"
             className="group select-none flex-shrink-0"
             aria-label="MARU - Beranda"
           >
-            <span className="font-cinematic text-2xl sm:text-3xl font-black tracking-[0.12em] text-transparent bg-clip-text bg-gradient-to-r from-rose-500 via-rose-400 to-amber-400 group-hover:from-rose-400 group-hover:to-amber-300 transition-all duration-300 drop-shadow-[0_2px_8px_rgba(244,63,94,0.4)]">
+            <span className="font-cinematic text-2xl sm:text-3xl font-black tracking-[0.14em] text-white group-hover:text-rose-400 transition-colors">
               MARU
             </span>
           </Link>
 
           {/* Desktop Nav Links */}
-          <div className="hidden md:flex items-center gap-1.5 p-1 rounded-full bg-white/[0.04] border border-white/[0.06] backdrop-blur-md">
+          <div className="hidden md:flex items-center gap-1">
             {NAV_LINKS.map(({ href, label, icon: Icon }) => {
               const active = isActive(href);
               return (
                 <Link
                   key={href}
                   href={href}
-                  className={`flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-semibold tracking-wide transition-all duration-200 ${
+                  className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-md text-xs font-semibold tracking-wide transition-colors ${
                     active
-                      ? 'bg-rose-600 text-white shadow-md shadow-rose-600/40'
-                      : 'text-slate-300 hover:text-white hover:bg-white/[0.06]'
+                      ? 'bg-[#e11d48] text-white'
+                      : 'text-zinc-300 hover:text-white hover:bg-white/[0.06]'
                   }`}
                 >
                   {Icon && <Icon weight={active ? 'fill' : 'regular'} className="w-3.5 h-3.5" aria-hidden="true" />}
@@ -222,7 +222,7 @@ export default function Navbar() {
             {isSearchOpen ? (
               <div ref={searchContainerRef} className="relative flex items-center">
                 <form onSubmit={handleSearchSubmit} className="flex items-center gap-1.5 sm:gap-2">
-                  <div className="relative flex items-center bg-zinc-900/95 rounded-full border border-white/[0.15] focus-within:border-rose-500/80 focus-within:ring-1 focus-within:ring-rose-500/50 shadow-lg shadow-black/60 transition-all duration-200">
+                  <div className="relative flex items-center bg-[#14181c] rounded-md border border-white/[0.12] focus-within:border-[#e11d48] transition-colors">
                     <MagnifyingGlass weight="bold" className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-rose-400 pointer-events-none z-10" aria-hidden="true" />
                     
                     {/* Ghost text overlay for real-time predictive word completion */}
@@ -243,7 +243,7 @@ export default function Navbar() {
                       onChange={(e) => setSearchQuery(e.target.value)}
                       onKeyDown={handleKeyDown}
                       placeholder="Cari film, serial (mis: ince)..."
-                      className="w-56 sm:w-80 md:w-96 pl-9 pr-8 py-2 bg-transparent rounded-full text-sm text-white placeholder-slate-500 focus:outline-none relative z-10"
+                      className="w-56 sm:w-80 md:w-96 pl-9 pr-8 py-2 bg-transparent rounded-md text-sm text-white placeholder-zinc-500 focus:outline-none relative z-10"
                     />
 
                     {/* Clear button */}
@@ -311,7 +311,7 @@ export default function Navbar() {
                             key={chipTitle}
                             type="button"
                             onClick={() => handleApplyPrediction(chipTitle)}
-                            className="px-2.5 py-1 rounded-full bg-white/[0.05] hover:bg-rose-500/20 hover:border-rose-500/40 border border-white/[0.08] text-xs text-slate-300 hover:text-white transition-all flex items-center gap-1"
+                            className="px-2.5 py-1 rounded bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-xs text-zinc-300 hover:text-white transition-colors flex items-center gap-1"
                           >
                             <span>{chipTitle}</span>
                           </button>
@@ -353,11 +353,7 @@ export default function Navbar() {
                                 )}
                                 {f.release_year > 0 && <span>{f.release_year}</span>}
                                 <span
-                                  className={`text-[10px] uppercase font-bold tracking-wider px-1.5 py-0.5 rounded ${
-                                    f.type === 'series'
-                                      ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-400/30'
-                                      : 'bg-white/[0.08] text-slate-300'
-                                  }`}
+                                  className="text-[10px] uppercase font-semibold tracking-wider px-1.5 py-0.5 rounded bg-white/[0.08] text-zinc-300 border border-white/[0.08]"
                                 >
                                   {f.type === 'series' ? 'SERIAL' : 'FILM'}
                                 </span>

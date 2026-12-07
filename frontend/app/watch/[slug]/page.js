@@ -743,9 +743,9 @@ export default function WatchPage() {
               ? `Membuka antrean stream sinematik MARU (${elapsedSeconds}s / ~15s)...`
               : 'Memuat master playlist HLS...'}
           </p>
-          <div className="mt-4 w-48 h-1.5 bg-slate-800 rounded-full mx-auto overflow-hidden">
+          <div className="mt-4 w-48 h-1.5 bg-zinc-800 rounded-full mx-auto overflow-hidden">
             <div
-              className="h-full bg-gradient-to-r from-rose-500 to-amber-400 transition-all duration-1000"
+              className="h-full bg-[#e11d48] transition-all duration-1000"
               style={{ width: `${Math.min(100, Math.max(10, elapsedSeconds * 6.5))}%` }}
             ></div>
           </div>
@@ -766,7 +766,7 @@ export default function WatchPage() {
           <p className="text-slate-400 mb-6 text-sm">{error || 'Video tidak tersedia saat ini'}</p>
           <Link
             href={`/film/${params.slug}`}
-            className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-medium transition-all shadow-lg shadow-rose-600/30"
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-md bg-[#e11d48] hover:bg-[#be123c] text-white font-semibold text-sm transition-colors"
           >
             <ArrowLeft weight="bold" className="w-5 h-5" />
             Kembali ke Detail Film
@@ -888,7 +888,7 @@ export default function WatchPage() {
           <div className="flex items-center gap-4 pointer-events-auto">
             <Link
               href={`/film/${params.slug}`}
-              className="p-3 rounded-2xl bg-black/60 hover:bg-black/80 text-white backdrop-blur-md border border-white/10 shadow-xl transition-all hover:scale-105 active:scale-95"
+              className="p-2.5 rounded-md bg-black/70 hover:bg-black/90 text-white border border-white/10 transition-colors"
               title="Kembali ke Detail Film"
             >
               <ArrowLeft weight="bold" className="w-5 h-5" />
@@ -928,7 +928,7 @@ export default function WatchPage() {
               <div className="absolute inset-0 flex items-center justify-center pointer-events-auto">
                 <button
                   onClick={togglePlay}
-                  className="p-7 rounded-full bg-rose-600/90 hover:bg-rose-500 text-white transition-all duration-200 hover:scale-110 active:scale-95 shadow-2xl shadow-rose-600/50"
+                  className="p-6 rounded-full bg-[#e11d48] hover:bg-[#be123c] text-white transition-colors shadow-xl"
                   title="Putar Film (Spasi)"
                 >
                   <Play weight="fill" className="w-12 h-12 translate-x-0.5" />

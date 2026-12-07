@@ -26,14 +26,14 @@ export default function FilmGrid({
   const displayFilms = showAll ? films : films.slice(0, 18);
 
   return (
-    <section className="py-7 bg-[#07080b]">
+    <section className="py-7 bg-[#0b0c0f]">
       <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8">
 
         {/* Header */}
         {title && (
           <div className="flex items-center justify-between mb-4">
             <div className="flex items-center gap-2.5">
-              <span className="w-1.5 h-5 rounded-full bg-gradient-to-b from-rose-500 to-amber-400" />
+              <span className="w-1 h-5 rounded-sm bg-[#e11d48]" />
               <h2 className="text-base sm:text-lg font-bold text-white tracking-tight">{title}</h2>
             </div>
             {!showAll && !loading && films.length > 18 && (
@@ -48,8 +48,8 @@ export default function FilmGrid({
           </div>
         )}
 
-        {/* Grid — 3 kolom mobile, sampai 7 desktop */}
-        <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 gap-2 sm:gap-3">
+        {/* Grid — 2 kolom mobile, sampai 6 desktop */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 sm:gap-4">
           {loading
             ? Array.from({ length: 18 }).map((_, i) => <CardSkeleton key={i} />)
             : displayFilms.length > 0

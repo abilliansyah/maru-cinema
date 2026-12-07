@@ -83,12 +83,12 @@ export default function RatingHistogram({
             >
               <div
                 style={{ height: `${barHeight}%` }}
-                className={`w-full rounded-t-sm transition-all duration-200 ${
+                className={`w-full rounded-t-sm transition-colors duration-150 ${
                   bucket.count === 0
                     ? 'bg-white/[0.07]'
                     : isActive
-                    ? 'bg-gradient-to-t from-[#00e054] to-[#f59e0b] shadow-[0_0_10px_rgba(0,224,84,0.35)]'
-                    : 'bg-gradient-to-t from-[#00e054]/70 to-[#f59e0b]/85 group-hover:from-[#00e054] group-hover:to-[#f59e0b]'
+                    ? 'bg-[#f59e0b]'
+                    : 'bg-[#f59e0b]/70 group-hover:bg-[#f59e0b]'
                 }`}
               />
             </div>

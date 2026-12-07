@@ -37,19 +37,14 @@ function LoginContent() {
   };
 
   return (
-    <div className="min-h-screen bg-[#07080b] flex items-center justify-center p-4">
+    <div className="min-h-screen bg-[#0b0c0f] flex items-center justify-center p-4">
       <div className="w-full max-w-sm">
         {/* Card */}
-        <div className="bg-[#0c0d12] border border-white/[0.08] rounded-2xl p-8 shadow-2xl">
+        <div className="bg-[#14181c] border border-white/[0.08] rounded-lg p-8">
           {/* MARU Logo */}
           <div className="flex justify-center mb-6">
-            <Link href="/" className="flex items-center gap-2.5 group select-none">
-              <div className="w-9 h-9 rounded-full bg-gradient-to-tr from-rose-600 via-rose-500 to-amber-400 p-[2px] shadow-lg shadow-rose-600/30">
-                <div className="w-full h-full bg-[#0a0a0f] rounded-full flex items-center justify-center">
-                  <span className="w-3 h-3 rounded-full bg-rose-500" />
-                </div>
-              </div>
-              <span className="text-2xl font-black text-white tracking-wider">
+            <Link href="/" className="select-none">
+              <span className="font-cinematic text-3xl font-black text-white tracking-[0.14em] hover:text-rose-400 transition-colors">
                 MARU
               </span>
             </Link>
@@ -82,7 +77,7 @@ function LoginContent() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   required
-                  className="bg-zinc-800 border border-white/[0.1] rounded px-4 py-3 pl-10 text-white text-sm w-full focus:border-[#E50914] focus:outline-none placeholder-slate-600 transition-colors duration-200"
+                  className="bg-[#0b0c0f] border border-white/[0.1] rounded-md px-4 py-2.5 pl-10 text-white text-sm w-full focus:border-[#e11d48] focus:outline-none placeholder-zinc-600 transition-colors"
                   placeholder="nama@email.com"
                 />
               </div>
@@ -103,7 +98,7 @@ function LoginContent() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   required
-                  className="bg-zinc-800 border border-white/[0.1] rounded px-4 py-3 pl-10 pr-10 text-white text-sm w-full focus:border-[#E50914] focus:outline-none placeholder-slate-600 transition-colors duration-200"
+                  className="bg-[#0b0c0f] border border-white/[0.1] rounded-md px-4 py-2.5 pl-10 pr-10 text-white text-sm w-full focus:border-[#e11d48] focus:outline-none placeholder-zinc-600 transition-colors"
                   placeholder="Masukkan password"
                 />
                 <button
@@ -125,7 +120,7 @@ function LoginContent() {
             <button
               type="submit"
               disabled={loading}
-              className="w-full py-3 rounded-full bg-gradient-to-r from-rose-600 via-rose-500 to-amber-500 hover:from-rose-500 hover:to-amber-400 font-bold text-white text-sm transition-all duration-200 hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed mt-2 shadow-lg shadow-rose-900/30"
+              className="w-full py-2.5 rounded-md bg-[#e11d48] hover:bg-[#be123c] font-semibold text-white text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed mt-2"
             >
               {loading ? 'Memproses...' : 'Masuk'}
             </button>
@@ -133,11 +128,11 @@ function LoginContent() {
 
           {/* Register link */}
           <div className="mt-5 text-center">
-            <p className="text-slate-400 text-sm">
+            <p className="text-zinc-400 text-sm">
               Belum punya akun?{' '}
               <Link
                 href="/register"
-                className="text-[#E50914] hover:text-red-400 font-medium transition-colors duration-200"
+                className="text-rose-400 hover:text-rose-300 font-medium transition-colors"
               >
                 Daftar sekarang
               </Link>

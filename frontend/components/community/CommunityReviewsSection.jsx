@@ -130,14 +130,14 @@ export default function CommunityReviewsSection({
   return (
     <section
       aria-labelledby="community-maru-heading"
-      className="py-10 border-t border-white/[0.06]"
+      className="py-10"
     >
-      <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8">
+      <div className="max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8">
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
           <div className="flex items-center gap-2.5">
             <span
-              className="w-1 h-6 rounded-full bg-gradient-to-b from-[#e11d48] to-[#f59e0b]"
+              className="w-1 h-5 rounded-sm bg-[#e11d48]"
               aria-hidden="true"
             />
             <h2

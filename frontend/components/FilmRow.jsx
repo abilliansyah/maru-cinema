@@ -35,13 +35,13 @@ export default function FilmRow({ title, films = [], loading = false, viewAllHre
   if (!loading && films.length === 0) return null;
 
   return (
-    <section className="py-7 bg-[#07080b]">
+    <section className="py-7 bg-[#0b0c0f]">
       <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8">
 
-        {/* Section header — MARU cinema: clean typography with accent bar */}
+        {/* Section header */}
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-2.5">
-            <span className="w-1.5 h-5 rounded-full bg-gradient-to-b from-rose-500 to-amber-400" />
+            <span className="w-1 h-5 rounded-sm bg-[#e11d48]" />
             <h2 className="text-base sm:text-lg font-bold text-white tracking-tight">
               {title}
             </h2>

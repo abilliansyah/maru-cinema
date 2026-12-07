@@ -15,13 +15,16 @@ export default function SeriesRow({ title, items = [], loading = false }) {
   if (!loading && items.length === 0) return null;
 
   return (
-    <section className="py-6 bg-black">
-      <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-10">
+    <section className="py-7 bg-[#0b0c0f]">
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between mb-4">
-          <h2 className="text-base sm:text-lg font-bold text-white tracking-tight">{title}</h2>
+          <div className="flex items-center gap-2.5">
+            <span className="w-1 h-5 rounded-sm bg-[#e11d48]" />
+            <h2 className="text-base sm:text-lg font-bold text-white tracking-tight">{title}</h2>
+          </div>
           <Link
             href="/series"
-            className="flex items-center gap-1 text-xs text-slate-400 hover:text-indigo-400 transition-colors"
+            className="flex items-center gap-1.5 text-xs font-medium text-zinc-400 hover:text-rose-400 transition-colors"
           >
             Lihat Semua
             <ArrowRight weight="bold" className="w-3 h-3" />

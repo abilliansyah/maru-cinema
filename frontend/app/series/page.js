@@ -1,90 +1,11 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import Image from 'next/image';
-import Link from 'next/link';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
+import SeriesCard from '@/components/SeriesCard';
 import { series } from '@/lib/api';
-import {
-  CaretLeft,
-  CaretRight,
-  Star,
-  FilmSlate,
-  Play,
-} from '@phosphor-icons/react';
-
-/* ─────────────────────────────────────────────
-   SERIES CARD
-───────────────────────────────────────────── */
-
-function SeriesCard({ item }) {
-  const poster = item.poster_url || item.poster_path || item.poster || item.image || null;
-  const title = item.title || item.name || 'Untitled';
-  const slug = item.slug || item.id;
-  const seasons = item.number_of_seasons ?? item.total_seasons ?? item.seasons ?? null;
-  const rating = item.vote_average ? parseFloat(item.vote_average).toFixed(1) : (item.rating ? parseFloat(item.rating).toFixed(1) : null);
-  const firstAirYear = item.first_air_year || item.year || null;
-
-  return (
-    <Link
-      href={`/series/${slug}`}
-      className="group/card relative block overflow-hidden bg-zinc-900/50 rounded-lg border border-white/[0.08] cursor-pointer
-                 transition-all duration-300 hover:scale-[1.03] hover:border-indigo-500/50 hover:shadow-2xl hover:shadow-indigo-950/40 hover:z-10
-                 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
-    >
-      {/* Poster */}
-      <div className="relative aspect-[2/3] overflow-hidden bg-zinc-950 rounded-t-lg">
-        {poster ? (
-          <Image
-            src={poster}
-            alt={title}
-            fill
-            sizes="(max-width: 640px) 33vw, (max-width: 1024px) 20vw, 14vw"
-            className="object-cover transition-transform duration-500 group-hover/card:scale-108"
-            unoptimized
-          />
-        ) : (
-          <div className="w-full h-full flex items-center justify-center">
-            <FilmSlate weight="thin" className="w-10 h-10 text-zinc-600" aria-hidden="true" />
-          </div>
-        )}
-
-        {/* Hover overlay */}
-        <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/50 to-transparent opacity-0 group-hover/card:opacity-100 transition-opacity duration-300 flex items-center justify-center">
-          <div className="p-3.5 rounded-full bg-gradient-to-tr from-indigo-600 to-rose-500 shadow-xl shadow-indigo-950/60 transform group-hover/card:scale-110 transition-transform duration-200">
-            <Play weight="fill" className="w-5 h-5 text-white" aria-hidden="true" />
-          </div>
-        </div>
-
-        {/* Rating badge — top left */}
-        {rating && (
-          <span className="absolute top-2 left-2 flex items-center gap-0.5 px-2 py-0.5 rounded-md bg-black/85 backdrop-blur-sm text-[11px] font-bold text-amber-400 border border-amber-400/30 shadow-lg">
-            <Star weight="fill" className="w-3 h-3 text-amber-400" aria-hidden="true" />
-            {rating}
-          </span>
-        )}
-
-        {/* Season badge — top right */}
-        {seasons !== null && (
-          <span className="absolute top-2 right-2 px-2 py-0.5 rounded-md bg-black/85 backdrop-blur-sm text-[11px] font-semibold text-slate-200 border border-white/20 shadow-lg">
-            S{seasons}
-          </span>
-        )}
-      </div>
-
-      {/* Title below poster */}
-      <div className="p-3">
-        <h3 className="text-white text-xs sm:text-sm font-semibold line-clamp-1 leading-snug group-hover/card:text-indigo-400 transition-colors duration-200">
-          {title}
-        </h3>
-        {firstAirYear && (
-          <p className="text-slate-400 text-xs mt-1 flex items-center gap-1.5 truncate">{firstAirYear}</p>
-        )}
-      </div>
-    </Link>
-  );
-}
+import { CaretLeft, CaretRight } from '@phosphor-icons/react';
 
 /* ─────────────────────────────────────────────
    PAGE
@@ -153,19 +74,19 @@ export default function SeriesCatalogPage() {
   return (
     <>
       <Navbar />
-      <main className="min-h-screen bg-black pt-14 pb-16">
-        <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-10 py-8">
+      <main className="min-h-screen bg-[#0b0c0f] pt-16 pb-16">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-8">
 
           {/* Page Header */}
-          <div className="flex items-center justify-between mb-8">
+          <div className="flex items-center justify-between mb-8 flex-wrap gap-3">
             <div>
               <h1 className="text-3xl font-bold text-white tracking-tight">Serial TV</h1>
-              <p className="text-slate-400 text-sm mt-1">Koleksi serial TV terbaik berkualitas HD</p>
+              <p className="text-zinc-400 text-sm mt-1">Koleksi serial TV terbaik berkualitas HD</p>
             </div>
             {totalCount > 0 && !loading && (
-              <span className="inline-flex items-center gap-1 px-3 py-1 rounded bg-zinc-900 border border-white/[0.06] text-xs text-slate-400 whitespace-nowrap">
+              <span className="inline-flex items-center gap-1 px-3 py-1 rounded-md bg-[#14181c] border border-white/[0.08] text-xs text-zinc-400 whitespace-nowrap tabular-nums">
                 Menampilkan{' '}
-                <span className="font-semibold text-[#E50914]">{startRecord}–{endRecord}</span>
+                <span className="font-semibold text-rose-400">{startRecord}–{endRecord}</span>
                 {' '}dari{' '}
                 <span className="font-semibold text-white">{totalCount} serial</span>
               </span>
@@ -195,7 +116,7 @@ export default function SeriesCatalogPage() {
                 <p className="text-sm mb-5">{error}</p>
                 <button
                   onClick={() => handlePageChange(page)}
-                  className="px-5 py-2 bg-[#E50914] hover:bg-[#c4080f] text-white rounded text-sm font-medium transition-colors duration-200"
+                  className="px-5 py-2 bg-[#e11d48] hover:bg-[#be123c] text-white rounded-md text-sm font-medium transition-colors"
                 >
                   Coba Lagi
                 </button>
@@ -248,8 +169,8 @@ export default function SeriesCatalogPage() {
                         onClick={() => handlePageChange(p)}
                         className={`w-9 h-9 rounded text-sm font-semibold transition-colors duration-200 ${
                           isActive
-                            ? 'bg-[#E50914] text-white'
-                            : 'bg-zinc-900 border border-white/[0.08] text-slate-400 hover:text-white hover:bg-zinc-800'
+                            ? 'bg-[#e11d48] text-white'
+                            : 'bg-[#14181c] border border-white/[0.08] text-zinc-400 hover:text-white hover:bg-zinc-800'
                         }`}
                       >
                         {p}

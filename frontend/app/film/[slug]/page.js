@@ -28,7 +28,7 @@ function FilmDetailSkeleton() {
         {/* Backdrop skeleton */}
         <div className="relative h-[55vh] bg-zinc-900 animate-pulse" />
 
-        <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 -mt-32 relative z-10 pb-16">
+        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 -mt-32 relative z-10 pb-16">
           <div className="flex flex-col sm:flex-row gap-6">
             {/* Poster skeleton */}
             <div className="w-36 sm:w-48 shrink-0 aspect-[2/3] rounded bg-zinc-800 animate-pulse" />
@@ -168,7 +168,7 @@ export default function FilmDetailPage() {
             <p className="text-slate-400 text-sm mb-6">{error || 'Film yang Anda cari tidak tersedia.'}</p>
             <Link
               href="/"
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded bg-[#E50914] hover:bg-red-500 text-white font-semibold text-sm transition-colors duration-200"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-md bg-[#e11d48] hover:bg-[#be123c] text-white font-semibold text-sm transition-colors"
             >
               <ArrowLeft weight="bold" className="w-4 h-4" />
               Kembali ke Beranda

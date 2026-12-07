@@ -28,9 +28,9 @@ export default function FilmCard({ film }) {
   return (
     <Link
       href={detailHref}
-      className="group/card relative block overflow-hidden bg-zinc-900/50 rounded-lg border border-white/[0.08] cursor-pointer
-                 transition-all duration-300 hover:scale-[1.03] hover:border-rose-500/50 hover:shadow-2xl hover:shadow-rose-950/40 hover:z-10
-                 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+      className="group/card relative block overflow-hidden bg-[#14181c] rounded-lg border border-white/[0.08] cursor-pointer
+                 transition-colors duration-200 hover:border-white/25
+                 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e11d48]"
     >
       {/* Poster */}
       <div className="relative aspect-[2/3] overflow-hidden bg-zinc-950 rounded-t-lg">
@@ -39,7 +39,7 @@ export default function FilmCard({ film }) {
             src={poster}
             alt={title}
             fill
-            className="object-cover transition-transform duration-500 group-hover/card:scale-108"
+            className="object-cover"
             sizes="(max-width: 640px) 50vw, (max-width: 1024px) 25vw, 16vw"
           />
         ) : (
@@ -48,46 +48,46 @@ export default function FilmCard({ film }) {
           </div>
         )}
 
-        {/* Hover overlay with play icon */}
-        <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/50 to-transparent opacity-0 group-hover/card:opacity-100 transition-opacity duration-300 flex items-center justify-center">
-          <div className="p-4 rounded-full bg-gradient-to-tr from-rose-600 to-amber-500 shadow-2xl transform group-hover/card:scale-110 transition-transform duration-200">
-            <Play weight="fill" className="w-6 h-6 text-white" aria-hidden="true" />
+        {/* Hover overlay with matte crimson play icon */}
+        <div className="absolute inset-0 bg-black/50 opacity-0 group-hover/card:opacity-100 transition-opacity duration-200 flex items-center justify-center">
+          <div className="p-3 rounded-full bg-[#e11d48] text-white shadow-lg">
+            <Play weight="fill" className="w-5 h-5" aria-hidden="true" />
           </div>
         </div>
 
         {/* Rating badge */}
-        <span className="absolute top-3 left-3 flex items-center gap-1 px-2.5 py-1 rounded-md bg-black/85 backdrop-blur-sm text-xs font-bold text-amber-400 border border-amber-400/30 shadow-lg">
-          <Star weight="fill" className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+        <span className="absolute top-2.5 left-2.5 flex items-center gap-1 px-2 py-0.5 rounded bg-black/85 text-[11px] font-semibold text-amber-400 border border-white/10 tabular-nums">
+          <Star weight="fill" className="w-3 h-3 text-amber-400" aria-hidden="true" />
           {displayScore}
         </span>
 
         {/* Year badge */}
         {release_year && (
-          <span className="absolute top-3 right-3 px-2.5 py-1 rounded-md bg-black/85 backdrop-blur-sm text-xs font-semibold text-slate-200 border border-white/20 shadow-lg">
+          <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded bg-black/85 text-[11px] font-medium text-zinc-200 border border-white/10 tabular-nums">
             {release_year}
           </span>
         )}
 
         {/* Serial TV badge */}
         {isSeries && (
-          <span className="absolute bottom-3 left-3 px-2 py-0.5 rounded-md bg-black/85 backdrop-blur-sm text-[10px] font-bold tracking-wider uppercase text-indigo-300 border border-indigo-400/30 shadow-lg">
+          <span className="absolute bottom-2.5 left-2.5 px-2 py-0.5 rounded bg-black/85 text-[10px] font-semibold tracking-wider uppercase text-zinc-200 border border-white/15">
             SERIAL TV
           </span>
         )}
       </div>
 
       {/* Title & metadata below poster */}
-      <div className="p-3.5">
-        <h3 className="text-white text-sm font-semibold line-clamp-1 leading-tight group-hover/card:text-rose-400 transition-colors duration-200">
+      <div className="p-3">
+        <h3 className="text-white text-xs sm:text-sm font-semibold line-clamp-1 leading-snug group-hover/card:text-rose-400 transition-colors">
           {title}
         </h3>
-        <p className="text-slate-400 text-xs mt-1.5 flex items-center gap-1.5 truncate">
-          <span className={isSeries ? 'text-indigo-400 font-medium' : 'text-rose-400 font-medium'}>
+        <p className="text-zinc-400 text-[11px] mt-1 flex items-center gap-1.5 truncate">
+          <span className="text-zinc-300 font-medium">
             {isSeries ? 'Serial TV' : 'Film'}
           </span>
           {genreList.length > 0 && (
             <>
-              <span className="text-slate-600">•</span>
+              <span className="text-zinc-600">·</span>
               <span className="truncate">
                 {genreList.slice(0, 2).map(g => typeof g === 'string' ? g : g.Name || g.name).filter(Boolean).join(', ')}
               </span>

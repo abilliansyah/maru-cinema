@@ -44,13 +44,13 @@ export default function ErrorBoundary({ error, reset }) {
         <div className="flex flex-col sm:flex-row gap-3 justify-center">
           <button
             onClick={() => reset()}
-            className="px-6 py-2.5 rounded-lg bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-500 hover:to-red-500 text-white font-medium text-sm transition-all shadow-lg shadow-rose-950/50"
+            className="px-5 py-2.5 rounded-md bg-[#e11d48] hover:bg-[#be123c] text-white font-semibold text-sm transition-colors"
           >
             Coba Lagi
           </button>
           <Link
             href="/"
-            className="px-6 py-2.5 rounded-lg bg-slate-800/80 hover:bg-slate-700/80 border border-white/10 text-slate-200 font-medium text-sm transition-all"
+            className="px-5 py-2.5 rounded-md bg-[#14181c] hover:bg-[#1c2228] border border-white/[0.08] text-zinc-200 font-medium text-sm transition-colors"
           >
             Kembali ke Beranda
           </Link>
