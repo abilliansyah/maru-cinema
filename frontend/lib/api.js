@@ -178,6 +178,7 @@ export const catalog = {
       offset: params.offset || 0,
       ...(params.genre && { genre: params.genre }),
       ...(params.sort && { sort: params.sort }),
+      ...(params.skip_total !== false && { skip_total: '1' }),
     }).toString();
     
     return fetchAPI(`/films?${queryString}`);

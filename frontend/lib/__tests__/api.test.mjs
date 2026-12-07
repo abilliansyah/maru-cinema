@@ -1,6 +1,6 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { APIError, auth, watchlist, mergeSearchResults } from '../api.js';
+import { APIError, auth, catalog, watchlist, mergeSearchResults } from '../api.js';
 
 function makeJwt(payload) {
   const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
@@ -242,5 +242,80 @@ describe('watchlist series API', () => {
     assert.ok(calledUrl.endsWith('/watchlist/series/breaking-bad'));
     assert.equal(calledMethod, 'DELETE');
     assert.equal(res, null);
+  });
+});
+
+describe('catalog API skip_total behavior', () => {
+  let originalFetch;
+
+  beforeEach(() => {
+    originalFetch = global.fetch;
+  });
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+  });
+
+  it('catalog.list includes skip_total=1 by default', async () => {
+    let calledUrl;
+    global.fetch = async (url) => {
+      calledUrl = url;
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: (n) => (n.toLowerCase() === 'content-type' ? 'application/json' : null) },
+        json: async () => [],
+      };
+    };
+
+    await catalog.list({ limit: 24, offset: 0, sort: 'recent' });
+    const parsed = new URL(calledUrl);
+    assert.equal(parsed.pathname, '/films');
+    assert.equal(parsed.searchParams.get('limit'), '24');
+    assert.equal(parsed.searchParams.get('offset'), '0');
+    assert.equal(parsed.searchParams.get('sort'), 'recent');
+    assert.equal(parsed.searchParams.get('skip_total'), '1');
+  });
+
+  it('catalog.list omits skip_total when params.skip_total === false', async () => {
+    let calledUrl;
+    global.fetch = async (url) => {
+      calledUrl = url;
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: (n) => (n.toLowerCase() === 'content-type' ? 'application/json' : null) },
+        json: async () => [],
+      };
+    };
+
+    await catalog.list({ limit: 20, offset: 0, skip_total: false });
+    const parsed = new URL(calledUrl);
+    assert.equal(parsed.searchParams.has('skip_total'), false);
+  });
+
+  it('catalog.listWithPagination does NOT include skip_total', async () => {
+    let calledUrl;
+    global.fetch = async (url) => {
+      calledUrl = url;
+      return {
+        ok: true,
+        status: 200,
+        headers: {
+          get: (n) => {
+            if (n.toLowerCase() === 'content-type') return 'application/json';
+            if (n.toLowerCase() === 'x-total-count') return '48';
+            return null;
+          },
+        },
+        json: async () => [{ slug: 'film-1' }],
+      };
+    };
+
+    const result = await catalog.listWithPagination({ limit: 24, page: 1 });
+    const parsed = new URL(calledUrl);
+    assert.equal(parsed.searchParams.has('skip_total'), false);
+    assert.equal(result.total, 48);
+    assert.equal(result.totalPages, 2);
   });
 });

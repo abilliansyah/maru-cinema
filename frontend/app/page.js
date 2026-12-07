@@ -259,25 +259,20 @@ export default function Home() {
   const [loading, setLoading] = useState(true);
   const likingIdsRef = useRef(new Set());
 
+  // Effect 1: Fast Go API (~50-120 ms) — renders homepage rows immediately
   useEffect(() => {
     let active = true;
     setLoading(true);
 
     Promise.all([
-      fetch('/api/featured').then((r) => (r.ok ? r.json() : null)).catch(() => null),
       community.mostLiked(16).catch(() => []),
       community.recentReviews(6).catch(() => []),
       community.popularLists(6).catch(() => []),
       seriesApi.list({ limit: 20 }).catch(() => []),
       catalog.list({ limit: 24, offset: 0, sort: 'recent' }).catch(() => []),
     ])
-      .then(([featured, mostLikedRes, reviewsRes, listsRes, seriesRes, catalogRes]) => {
+      .then(([mostLikedRes, reviewsRes, listsRes, seriesRes, catalogRes]) => {
         if (!active) return;
-
-        if (featured) {
-          setPopularThisYear(Array.isArray(featured.popularThisYear) ? featured.popularThisYear : []);
-          setHeroSlides(Array.isArray(featured.heroSlides) ? featured.heroSlides : []);
-        }
 
         setMostLiked(Array.isArray(mostLikedRes) ? mostLikedRes : []);
         setRecentReviews(Array.isArray(reviewsRes) ? reviewsRes : []);
@@ -300,6 +295,24 @@ export default function Home() {
       })
       .finally(() => {
         if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Effect 2: Independent /api/featured — hydrates heroSlides & popularThisYear without blocking Go API rows
+  useEffect(() => {
+    let active = true;
+
+    fetch('/api/featured')
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null)
+      .then((featured) => {
+        if (!active || !featured) return;
+        setPopularThisYear(Array.isArray(featured.popularThisYear) ? featured.popularThisYear : []);
+        setHeroSlides(Array.isArray(featured.heroSlides) ? featured.heroSlides : []);
       });
 
     return () => {
