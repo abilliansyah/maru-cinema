@@ -67,6 +67,14 @@ type UserRepository interface {
 	Create(ctx context.Context, u domain.User) (domain.User, error)
 }
 
+// ProfileRepository reads and updates user profiles and aggregates public profile stats.
+type ProfileRepository interface {
+	ByID(ctx context.Context, id int64) (domain.User, error)
+	ByUsername(ctx context.Context, username string) (domain.User, error)
+	UpdateProfile(ctx context.Context, userID int64, displayName, username, bio string) (domain.User, error)
+	ProfileStats(ctx context.Context, userID int64) (domain.ProfileStats, error)
+}
+
 // WatchlistRepository persists per-user watchlists.
 type WatchlistRepository interface {
 	Add(ctx context.Context, userID, filmID int64, at time.Time) error

@@ -3,6 +3,8 @@ package service_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,16 +13,18 @@ import (
 )
 
 type mockUserRepo struct {
-	usersByEmail map[string]domain.User
-	usersByID    map[int64]domain.User
-	nextID       int64
+	usersByEmail    map[string]domain.User
+	usersByID       map[int64]domain.User
+	usersByUsername map[string]domain.User
+	nextID          int64
 }
 
 func newMockUserRepo() *mockUserRepo {
 	return &mockUserRepo{
-		usersByEmail: make(map[string]domain.User),
-		usersByID:    make(map[int64]domain.User),
-		nextID:       1,
+		usersByEmail:    make(map[string]domain.User),
+		usersByID:       make(map[int64]domain.User),
+		usersByUsername: make(map[string]domain.User),
+		nextID:          1,
 	}
 }
 
@@ -44,10 +48,18 @@ func (m *mockUserRepo) Create(_ context.Context, u domain.User) (domain.User, er
 	if _, exists := m.usersByEmail[u.Email]; exists {
 		return domain.User{}, domain.ErrEmailTaken
 	}
+	if u.Username != "" {
+		if _, exists := m.usersByUsername[u.Username]; exists {
+			return domain.User{}, domain.ErrUsernameTaken
+		}
+	}
 	u.ID = m.nextID
 	m.nextID++
 	m.usersByEmail[u.Email] = u
 	m.usersByID[u.ID] = u
+	if u.Username != "" {
+		m.usersByUsername[u.Username] = u
+	}
 	return u, nil
 }
 
@@ -144,5 +156,52 @@ func TestAuthService_Login(t *testing.T) {
 	_, err = authSvc.Login(context.Background(), "nobody@maru.tv", "securepass123")
 	if !errors.Is(err, domain.ErrInvalidCredentials) {
 		t.Errorf("expected ErrInvalidCredentials, got %v", err)
+	}
+}
+
+func TestAuthService_Register_AutoUsername(t *testing.T) {
+	repo := newMockUserRepo()
+	authSvc := service.NewAuthService(repo, mockHasher{}, mockTokens{}, mockClock{fixed: time.Now()})
+
+	// 1. First user gets clean base username from display name
+	if _, err := authSvc.Register(context.Background(), "a@maru.tv", "password123", "Budi Santoso"); err != nil {
+		t.Fatalf("register 1 failed: %v", err)
+	}
+	u1, err := repo.ByEmail(context.Background(), "a@maru.tv")
+	if err != nil {
+		t.Fatalf("lookup u1: %v", err)
+	}
+	if u1.Username != "budi_santoso" {
+		t.Errorf("u1.Username = %q, want %q", u1.Username, "budi_santoso")
+	}
+
+	// 2. Collision retries with suffix 2
+	if _, err := authSvc.Register(context.Background(), "b@maru.tv", "password123", "Budi Santoso"); err != nil {
+		t.Fatalf("register 2 failed: %v", err)
+	}
+	u2, err := repo.ByEmail(context.Background(), "b@maru.tv")
+	if err != nil {
+		t.Fatalf("lookup u2: %v", err)
+	}
+	if u2.Username != "budi_santoso2" {
+		t.Errorf("u2.Username = %q, want %q", u2.Username, "budi_santoso2")
+	}
+
+	// 3. Exhausting 2..21 falls back to random 4-digit hex suffix
+	for i := 3; i <= 21; i++ {
+		repo.usersByUsername[fmt.Sprintf("budi_santoso%d", i)] = domain.User{Username: fmt.Sprintf("budi_santoso%d", i)}
+	}
+	if _, err := authSvc.Register(context.Background(), "c@maru.tv", "password123", "Budi Santoso"); err != nil {
+		t.Fatalf("register fallback failed: %v", err)
+	}
+	u3, err := repo.ByEmail(context.Background(), "c@maru.tv")
+	if err != nil {
+		t.Fatalf("lookup u3: %v", err)
+	}
+	if !strings.HasPrefix(u3.Username, "budi_santoso_") || len(u3.Username) != len("budi_santoso_")+4 {
+		t.Errorf("u3.Username = %q, want budi_santoso_<4hex>", u3.Username)
+	}
+	if err := domain.ValidateUsername(u3.Username); err != nil {
+		t.Errorf("fallback username %q invalid: %v", u3.Username, err)
 	}
 }
