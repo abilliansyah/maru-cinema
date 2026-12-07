@@ -65,7 +65,9 @@ async function fetchAPI(endpoint, options = {}) {
   try {
     const response = await fetch(url, config);
 
-    if (typeof window !== 'undefined' && response.status === 401 && !endpoint.startsWith('/auth/')) {
+    const isAuthCredentialEndpoint =
+      endpoint === '/auth/login' || endpoint === '/auth/register';
+    if (typeof window !== 'undefined' && response.status === 401 && !isAuthCredentialEndpoint) {
       localStorage.removeItem('auth_token');
       window.dispatchEvent(new Event('auth:unauthorized'));
     }
@@ -148,6 +150,10 @@ export const auth = {
     if (typeof window !== 'undefined') {
       localStorage.removeItem('auth_token');
     }
+  },
+
+  async me() {
+    return fetchAPI('/auth/me');
   },
 
   isAuthenticated() {
@@ -434,6 +440,188 @@ export const history = {
         duration_seconds,
       }),
     });
+  },
+};
+
+function buildQuery(params = {}) {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null && value !== '') {
+      search.set(key, String(value));
+    }
+  }
+  const qs = search.toString();
+  return qs ? `?${qs}` : '';
+}
+
+/**
+ * Profile API
+ */
+export const profile = {
+  async get(username) {
+    return fetchAPI(`/users/${encodeURIComponent(username)}`);
+  },
+
+  async updateMe(data) {
+    return fetchAPI('/profile/me', {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+  },
+
+  async getLogs(username, params = {}) {
+    const qs = buildQuery({
+      filter: params.filter,
+      media_type: params.media_type,
+      sort: params.sort,
+      limit: params.limit,
+      offset: params.offset,
+    });
+    return fetchAPI(`/users/${encodeURIComponent(username)}/logs${qs}`);
+  },
+
+  async getLists(username, params = {}) {
+    const qs = buildQuery({
+      limit: params.limit,
+      offset: params.offset,
+    });
+    return fetchAPI(`/users/${encodeURIComponent(username)}/lists${qs}`);
+  },
+};
+
+/**
+ * Media Logs & Reviews API
+ */
+export const logs = {
+  async getCommunity(type, slug) {
+    return fetchAPI(`/media/${encodeURIComponent(type)}/${encodeURIComponent(slug)}/community`);
+  },
+
+  async getReviews(type, slug, params = {}) {
+    const qs = buildQuery({
+      sort: params.sort,
+      limit: params.limit,
+      offset: params.offset,
+    });
+    return fetchAPI(`/media/${encodeURIComponent(type)}/${encodeURIComponent(slug)}/reviews${qs}`);
+  },
+
+  async upsert(type, slug, data) {
+    return fetchAPI(`/logs/${encodeURIComponent(type)}/${encodeURIComponent(slug)}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    });
+  },
+
+  async remove(type, slug) {
+    return fetchAPI(`/logs/${encodeURIComponent(type)}/${encodeURIComponent(slug)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  async likeReview(logId) {
+    return fetchAPI(`/reviews/${encodeURIComponent(logId)}/like`, {
+      method: 'POST',
+    });
+  },
+
+  async unlikeReview(logId) {
+    return fetchAPI(`/reviews/${encodeURIComponent(logId)}/like`, {
+      method: 'DELETE',
+    });
+  },
+};
+
+/**
+ * Custom Lists API
+ */
+export const lists = {
+  async browse(params = {}) {
+    const qs = buildQuery({
+      sort: params.sort,
+      q: params.q,
+      limit: params.limit,
+      offset: params.offset,
+    });
+    return fetchAPI(`/lists${qs}`);
+  },
+
+  async mine() {
+    return fetchAPI('/lists/me');
+  },
+
+  async create(data) {
+    return fetchAPI('/lists', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  },
+
+  async get(id) {
+    return fetchAPI(`/lists/${encodeURIComponent(id)}`);
+  },
+
+  async update(id, data) {
+    return fetchAPI(`/lists/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+  },
+
+  async remove(id) {
+    return fetchAPI(`/lists/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  async addItem(id, data) {
+    return fetchAPI(`/lists/${encodeURIComponent(id)}/items`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  },
+
+  async removeItem(id, type, slug) {
+    return fetchAPI(
+      `/lists/${encodeURIComponent(id)}/items/${encodeURIComponent(type)}/${encodeURIComponent(slug)}`,
+      { method: 'DELETE' }
+    );
+  },
+
+  async reorder(id, items) {
+    return fetchAPI(`/lists/${encodeURIComponent(id)}/reorder`, {
+      method: 'PUT',
+      body: JSON.stringify({ items }),
+    });
+  },
+
+  async like(id) {
+    return fetchAPI(`/lists/${encodeURIComponent(id)}/like`, {
+      method: 'POST',
+    });
+  },
+
+  async unlike(id) {
+    return fetchAPI(`/lists/${encodeURIComponent(id)}/like`, {
+      method: 'DELETE',
+    });
+  },
+};
+
+/**
+ * Community Homepage Aggregation API
+ */
+export const community = {
+  async mostLiked(limit = 16) {
+    return fetchAPI(`/community/most-liked?limit=${encodeURIComponent(limit)}`);
+  },
+
+  async recentReviews(limit = 6) {
+    return fetchAPI(`/community/recent-reviews?limit=${encodeURIComponent(limit)}`);
+  },
+
+  async popularLists(limit = 6) {
+    return fetchAPI(`/community/popular-lists?limit=${encodeURIComponent(limit)}`);
   },
 };
 

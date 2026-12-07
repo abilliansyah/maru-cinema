@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, createContext, useContext } from 'react';
+import { useState, useEffect, useCallback, createContext, useContext } from 'react';
 import { auth } from '@/lib/api';
 
 const AuthContext = createContext({
@@ -10,19 +10,60 @@ const AuthContext = createContext({
   login: async () => {},
   register: async () => {},
   logout: () => {},
+  refreshUser: async () => null,
 });
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    // Check if user is already authenticated
-    const isAuth = auth.isAuthenticated();
-    if (isAuth) {
-      setUser({ authenticated: true });
+  const refreshUser = useCallback(async (fallbackUser = null) => {
+    if (!auth.isAuthenticated()) {
+      setUser(null);
+      return null;
     }
-    setLoading(false);
+
+    try {
+      const profileData = await auth.me();
+      const hydrated = profileData?.user || profileData || fallbackUser || { authenticated: true };
+      setUser(hydrated);
+      return hydrated;
+    } catch (err) {
+      if (err?.status === 401) {
+        setUser(null);
+        return null;
+      }
+      const fallback = fallbackUser || { authenticated: true };
+      setUser((prev) => prev || fallback);
+      return fallback;
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+
+    async function hydrate() {
+      if (auth.isAuthenticated()) {
+        setUser((prev) => prev || { authenticated: true });
+        try {
+          const profileData = await auth.me();
+          if (!active) return;
+          setUser(profileData?.user || profileData || { authenticated: true });
+        } catch (err) {
+          if (!active) return;
+          if (err?.status === 401) {
+            setUser(null);
+          } else {
+            setUser((prev) => prev || { authenticated: true });
+          }
+        }
+      }
+      if (active) {
+        setLoading(false);
+      }
+    }
+
+    hydrate();
 
     const handleUnauthorized = () => {
       setUser(null);
@@ -30,19 +71,24 @@ export function AuthProvider({ children }) {
 
     window.addEventListener('auth:unauthorized', handleUnauthorized);
     return () => {
+      active = false;
       window.removeEventListener('auth:unauthorized', handleUnauthorized);
     };
   }, []);
 
   const login = async (email, password) => {
     const data = await auth.login(email, password);
-    setUser(data.user || { authenticated: true });
+    const initialUser = data.user || { authenticated: true };
+    setUser(initialUser);
+    await refreshUser(initialUser);
     return data;
   };
 
   const register = async (email, password, displayName) => {
     const data = await auth.register(email, password, displayName);
-    setUser(data.user || { authenticated: true });
+    const initialUser = data.user || { authenticated: true };
+    setUser(initialUser);
+    await refreshUser(initialUser);
     return data;
   };
 
@@ -58,6 +104,7 @@ export function AuthProvider({ children }) {
     login,
     register,
     logout,
+    refreshUser,
   };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
