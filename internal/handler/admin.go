@@ -1,19 +1,34 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 
 	"github.com/abilliansyah/film-api/internal/idlix"
 )
 
+// SyncManager abstracts catalog synchronization and IDLIX search/import operations.
+type SyncManager interface {
+	GetStatus(ctx context.Context) idlix.SyncStatus
+	TriggerSync(ctx context.Context, opts idlix.SyncOptions) error
+	SearchIDLIX(ctx context.Context, query string) ([]idlix.IDLIXSearchResult, error)
+	ImportItem(ctx context.Context, mediaType, slugOrURL string) (idlix.ImportResult, error)
+}
+
+var _ SyncManager = (*idlix.CatalogSyncer)(nil)
+
 // AdminHandler handles administrative operations like mirror and cookie management.
 type AdminHandler struct {
 	resolver *idlix.Resolver
 	mirrors  *idlix.MirrorManager
+	syncer   SyncManager
 }
 
 // NewAdminHandler constructs an AdminHandler with injected dependencies.
@@ -22,6 +37,11 @@ func NewAdminHandler(resolver *idlix.Resolver, mirrors *idlix.MirrorManager) *Ad
 		resolver: resolver,
 		mirrors:  mirrors,
 	}
+}
+
+// SetSyncer configures the catalog syncer used by sync and IDLIX search/import endpoints.
+func (h *AdminHandler) SetSyncer(syncer SyncManager) {
+	h.syncer = syncer
 }
 
 // Routes registers the admin endpoints on r.
@@ -34,6 +54,10 @@ func (h *AdminHandler) Routes(r chi.Router) {
 	r.Post("/idlix-mirrors/set", h.HandleSetMirror)
 	r.Post("/idlix-mirrors/add", h.HandleAddMirror)
 	r.Delete("/idlix-mirrors", h.HandleDeleteMirror)
+	r.Get("/sync/status", h.HandleGetSyncStatus)
+	r.Post("/sync/run", h.HandleRunSync)
+	r.Get("/idlix/search", h.HandleSearchIDLIX)
+	r.Post("/idlix/import", h.HandleImportIDLIX)
 }
 
 // SetPremiumCookiesRequest is the request body for setting IDLIX Premium cookies.
@@ -169,5 +193,169 @@ func (h *AdminHandler) HandleDeleteMirror(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"success": true,
 		"details": h.mirrors.GetAllHealthStatus(),
+	})
+}
+
+// HandleGetSyncStatus returns the current catalog syncer status and catalog counts.
+func (h *AdminHandler) HandleGetSyncStatus(w http.ResponseWriter, r *http.Request) {
+	if h.syncer == nil {
+		writeError(w, http.StatusServiceUnavailable, "Catalog syncer is not configured")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, h.syncer.GetStatus(r.Context()))
+}
+
+// HandleRunSync validates sync parameters and triggers an asynchronous catalog sync.
+func (h *AdminHandler) HandleRunSync(w http.ResponseWriter, r *http.Request) {
+	if h.syncer == nil {
+		writeError(w, http.StatusServiceUnavailable, "Catalog syncer is not configured")
+		return
+	}
+
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	var req struct {
+		Target    string `json:"target"`
+		Mode      string `json:"mode"`
+		StartPage *int   `json:"start_page"`
+		Pages     *int   `json:"pages"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+		writeError(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+
+	target := strings.ToLower(strings.TrimSpace(req.Target))
+	if target == "" {
+		target = "all"
+	}
+	switch target {
+	case "all", "movies", "series":
+	default:
+		writeError(w, http.StatusBadRequest, "Invalid target: must be all, movies, or series")
+		return
+	}
+
+	mode := strings.ToLower(strings.TrimSpace(req.Mode))
+	if mode == "" {
+		mode = "incremental"
+	}
+	switch mode {
+	case "incremental", "backfill":
+	default:
+		writeError(w, http.StatusBadRequest, "Invalid mode: must be incremental or backfill")
+		return
+	}
+
+	startPage := 1
+	if req.StartPage != nil {
+		startPage = *req.StartPage
+	}
+	if startPage < 1 {
+		writeError(w, http.StatusBadRequest, "start_page must be >= 1")
+		return
+	}
+
+	pages := 5
+	if req.Pages != nil {
+		pages = *req.Pages
+	}
+	if pages < 1 || pages > 50 {
+		writeError(w, http.StatusBadRequest, "pages must be between 1 and 50")
+		return
+	}
+
+	opts := idlix.SyncOptions{
+		Target:    target,
+		Mode:      mode,
+		StartPage: startPage,
+		Pages:     pages,
+	}
+
+	if err := h.syncer.TriggerSync(r.Context(), opts); err != nil {
+		if errors.Is(err, idlix.ErrSyncAlreadyRunning) {
+			writeError(w, http.StatusConflict, err.Error())
+			return
+		}
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	writeJSON(w, http.StatusAccepted, map[string]interface{}{
+		"success": true,
+		"message": "Sinkronisasi dimulai",
+		"status":  h.syncer.GetStatus(r.Context()),
+	})
+}
+
+// HandleSearchIDLIX queries the active IDLIX mirror for movies and series matching q.
+func (h *AdminHandler) HandleSearchIDLIX(w http.ResponseWriter, r *http.Request) {
+	if h.syncer == nil {
+		writeError(w, http.StatusServiceUnavailable, "Catalog syncer is not configured")
+		return
+	}
+
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	if q == "" {
+		writeError(w, http.StatusBadRequest, "Query parameter q is required")
+		return
+	}
+
+	results, err := h.syncer.SearchIDLIX(r.Context(), q)
+	if err != nil {
+		if errors.Is(err, idlix.ErrInvalidImportInput) {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	if results == nil {
+		results = []idlix.IDLIXSearchResult{}
+	}
+
+	writeJSON(w, http.StatusOK, results)
+}
+
+// HandleImportIDLIX imports a single movie or series from IDLIX by URL or slug.
+func (h *AdminHandler) HandleImportIDLIX(w http.ResponseWriter, r *http.Request) {
+	if h.syncer == nil {
+		writeError(w, http.StatusServiceUnavailable, "Catalog syncer is not configured")
+		return
+	}
+
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	var req struct {
+		MediaType string `json:"media_type"`
+		Slug      string `json:"slug"`
+		URL       string `json:"url"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+
+	target := strings.TrimSpace(req.URL)
+	if target == "" {
+		target = strings.TrimSpace(req.Slug)
+	}
+	if target == "" {
+		writeError(w, http.StatusBadRequest, "slug or url is required")
+		return
+	}
+
+	res, err := h.syncer.ImportItem(r.Context(), req.MediaType, target)
+	if err != nil {
+		if errors.Is(err, idlix.ErrInvalidImportInput) {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"success": true,
+		"item":    res,
 	})
 }

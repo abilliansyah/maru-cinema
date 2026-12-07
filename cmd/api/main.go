@@ -100,6 +100,15 @@ func run() error {
 	listHandler := handler.NewListHandler(listSvc)
 	adminHandler := handler.NewAdminHandler(idlixResolver, mirrorMgr)
 
+	syncCtx, syncCancel := context.WithCancel(context.Background())
+	defer syncCancel()
+	catalogSyncer := idlix.NewCatalogSyncer(db, mirrorMgr, time.Duration(cfg.SyncIntervalHours)*time.Hour)
+	if cfg.SyncIntervalHours > 0 {
+		catalogSyncer.Start(syncCtx)
+		slog.Info("catalog auto-sync started", "interval_hours", cfg.SyncIntervalHours)
+	}
+	adminHandler.SetSyncer(catalogSyncer)
+
 	// 7. Wire routes
 	handlerHTTP := router.New(router.Deps{
 		Catalog:        catalogHandler,
@@ -143,6 +152,7 @@ func run() error {
 		return fmt.Errorf("server error: %w", err)
 	case <-shutdownCtx.Done():
 		slog.Info("shutdown signal received, shutting down gracefully")
+		syncCancel()
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		if err := srv.Shutdown(ctx); err != nil {
