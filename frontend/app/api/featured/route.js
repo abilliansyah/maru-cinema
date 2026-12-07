@@ -16,7 +16,11 @@ const API_BASE_URL = process.env.API_BASE_URL || 'http://localhost:8080';
 // In-memory cache for featured items (1 hour TTL)
 let cachedFeatured = null;
 let lastCacheTime = 0;
+let inFlightPromise = null;
 const CACHE_DURATION = 60 * 60 * 1000; // 1 jam
+const CACHE_HEADERS = {
+  'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=3600',
+};
 
 // Helper fetch detail, logo & official YouTube trailer from TMDB with Auto-Rotation
 async function getTmdbDetailAndLogo(tmdbId, mediaType = 'movie') {
@@ -80,13 +84,12 @@ async function findLocalFilm(title, currentYear) {
   return null;
 }
 
-export async function GET() {
-  const now = Date.now();
-  if (cachedFeatured && now - lastCacheTime < CACHE_DURATION) {
-    return NextResponse.json(cachedFeatured);
+async function refreshFeaturedCache() {
+  if (inFlightPromise) {
+    return inFlightPromise;
   }
 
-  try {
+  inFlightPromise = (async () => {
     const currentYear = new Date().getFullYear();
 
     // 1. Ambil film 2026 terpopuler langsung dari TMDB Discover with Auto-Rotation:
@@ -230,9 +233,31 @@ export async function GET() {
     };
 
     cachedFeatured = payload;
-    lastCacheTime = now;
+    lastCacheTime = Date.now();
+    return payload;
+  })();
 
-    return NextResponse.json(payload);
+  try {
+    return await inFlightPromise;
+  } finally {
+    inFlightPromise = null;
+  }
+}
+
+export async function GET() {
+  const now = Date.now();
+  if (cachedFeatured && now - lastCacheTime < CACHE_DURATION) {
+    return NextResponse.json(cachedFeatured, { headers: CACHE_HEADERS });
+  }
+
+  if (cachedFeatured) {
+    refreshFeaturedCache().catch(() => {});
+    return NextResponse.json(cachedFeatured, { headers: CACHE_HEADERS });
+  }
+
+  try {
+    const data = await refreshFeaturedCache();
+    return NextResponse.json(data, { headers: CACHE_HEADERS });
   } catch (err) {
     console.error('Featured API Error:', err);
     return NextResponse.json({ heroSlides: [], popularThisYear: [] });
