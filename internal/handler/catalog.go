@@ -46,17 +46,20 @@ func (h *CatalogHandler) list(w http.ResponseWriter, r *http.Request) {
 		Limit:     atoiDefault(r.URL.Query().Get("limit"), 20),
 		Offset:    atoiDefault(r.URL.Query().Get("offset"), 0),
 	}
-	total, err := h.catalog.CountFilms(r.Context(), filter)
-	if err != nil {
-		slog.Warn("failed to count films", "error", err)
-	} else {
-		w.Header().Set("X-Total-Count", strconv.Itoa(total))
+	if r.URL.Query().Get("skip_total") != "1" {
+		total, err := h.catalog.CountFilms(r.Context(), filter)
+		if err != nil {
+			slog.Warn("failed to count films", "error", err)
+		} else {
+			w.Header().Set("X-Total-Count", strconv.Itoa(total))
+		}
 	}
 	films, err := h.catalog.BrowseFilms(r.Context(), filter)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not list films")
 		return
 	}
+	w.Header().Set("Cache-Control", "public, max-age=60, stale-while-revalidate=300")
 	writeJSON(w, http.StatusOK, toFilmResponses(films))
 }
 
@@ -72,6 +75,7 @@ func (h *CatalogHandler) get(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "could not load film")
 		return
 	}
+	w.Header().Set("Cache-Control", "public, max-age=60, stale-while-revalidate=300")
 	writeJSON(w, http.StatusOK, toFilmResponse(film))
 }
 

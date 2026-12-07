@@ -340,11 +340,17 @@ func TestLogHandler(t *testing.T) {
 	})
 
 	t.Run("GET /community/most-liked and /community/recent-reviews return []", func(t *testing.T) {
+		const wantPublicCC = "public, max-age=60, stale-while-revalidate=300"
+		const wantPrivateCC = "private, no-store"
+
 		req1 := httptest.NewRequest(http.MethodGet, "/community/most-liked?limit=12", nil)
 		rec1 := httptest.NewRecorder()
 		optRouter.ServeHTTP(rec1, req1)
 		if rec1.Code != http.StatusOK || string(bytes.TrimSpace(rec1.Body.Bytes())) != "[]" {
 			t.Fatalf("most-liked status=%d body=%q", rec1.Code, rec1.Body.String())
+		}
+		if got := rec1.Header().Get("Cache-Control"); got != wantPublicCC {
+			t.Errorf("most-liked Cache-Control = %q, want %q", got, wantPublicCC)
 		}
 
 		req2 := httptest.NewRequest(http.MethodGet, "/community/recent-reviews?limit=6", nil)
@@ -352,6 +358,20 @@ func TestLogHandler(t *testing.T) {
 		optRouter.ServeHTTP(rec2, req2)
 		if rec2.Code != http.StatusOK || string(bytes.TrimSpace(rec2.Body.Bytes())) != "[]" {
 			t.Fatalf("recent-reviews status=%d body=%q", rec2.Code, rec2.Body.String())
+		}
+		if got := rec2.Header().Get("Cache-Control"); got != wantPublicCC {
+			t.Errorf("anonymous recent-reviews Cache-Control = %q, want %q", got, wantPublicCC)
+		}
+
+		req3 := httptest.NewRequest(http.MethodGet, "/community/recent-reviews?limit=6", nil)
+		req3.Header.Set("Authorization", "Bearer valid")
+		rec3 := httptest.NewRecorder()
+		optRouter.ServeHTTP(rec3, req3)
+		if rec3.Code != http.StatusOK {
+			t.Fatalf("auth recent-reviews status=%d body=%q", rec3.Code, rec3.Body.String())
+		}
+		if got := rec3.Header().Get("Cache-Control"); got != wantPrivateCC {
+			t.Errorf("authenticated recent-reviews Cache-Control = %q, want %q", got, wantPrivateCC)
 		}
 	})
 }

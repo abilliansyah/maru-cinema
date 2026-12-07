@@ -143,6 +143,11 @@ func (h *ListHandler) popularLists(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "could not load popular lists")
 		return
 	}
+	if viewerID == 0 {
+		w.Header().Set("Cache-Control", "public, max-age=60, stale-while-revalidate=300")
+	} else {
+		w.Header().Set("Cache-Control", "private, no-store")
+	}
 	writeJSON(w, http.StatusOK, lists)
 }
 

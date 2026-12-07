@@ -1,8 +1,11 @@
 package router_test
 
 import (
+	"compress/gzip"
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -325,4 +328,39 @@ func TestRouter_CommunityAndListsRoutes(t *testing.T) {
 			t.Errorf("unauth PUT /logs/film/test-film status = %d, want 401", recLog.Code)
 		}
 	})
+}
+
+func TestRouter_GzipCompression(t *testing.T) {
+	r := setupTestRouter()
+
+	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+	req.Header.Set("Accept-Encoding", "gzip")
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
+	}
+	if got := rec.Header().Get("Content-Encoding"); got != "gzip" {
+		t.Fatalf("Content-Encoding = %q, want %q", got, "gzip")
+	}
+
+	gz, err := gzip.NewReader(rec.Body)
+	if err != nil {
+		t.Fatalf("gzip.NewReader error: %v", err)
+	}
+	defer gz.Close()
+
+	raw, err := io.ReadAll(gz)
+	if err != nil {
+		t.Fatalf("read gzip body error: %v", err)
+	}
+
+	var payload map[string]string
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		t.Fatalf("json.Unmarshal error: %v (body=%q)", err, string(raw))
+	}
+	if payload["status"] != "healthy" {
+		t.Errorf("status = %q, want %q", payload["status"], "healthy")
+	}
 }

@@ -242,6 +242,7 @@ func (h *LogHandler) mostLiked(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "could not load most liked media")
 		return
 	}
+	w.Header().Set("Cache-Control", "public, max-age=60, stale-while-revalidate=300")
 	writeJSON(w, http.StatusOK, items)
 }
 
@@ -252,6 +253,11 @@ func (h *LogHandler) recentReviews(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not load recent reviews")
 		return
+	}
+	if viewerID == 0 {
+		w.Header().Set("Cache-Control", "public, max-age=60, stale-while-revalidate=300")
+	} else {
+		w.Header().Set("Cache-Control", "private, no-store")
 	}
 	writeJSON(w, http.StatusOK, items)
 }

@@ -15,8 +15,9 @@ import (
 )
 
 type stubFilmRepo struct {
-	films []domain.Film
-	err   error
+	films      []domain.Film
+	err        error
+	countCalls int
 }
 
 func (s *stubFilmRepo) BySlug(ctx context.Context, slug string) (domain.Film, error) {
@@ -48,6 +49,7 @@ func (s *stubFilmRepo) List(ctx context.Context, filter service.FilmFilter) ([]d
 }
 
 func (s *stubFilmRepo) Count(ctx context.Context, filter service.FilmFilter) (int, error) {
+	s.countCalls++
 	return len(s.films), nil
 }
 
@@ -81,6 +83,10 @@ func TestCatalogHandler_GetFilm(t *testing.T) {
 
 		if rec.Code != http.StatusOK {
 			t.Errorf("status = %d, want %d", rec.Code, http.StatusOK)
+		}
+		const wantCC = "public, max-age=60, stale-while-revalidate=300"
+		if got := rec.Header().Get("Cache-Control"); got != wantCC {
+			t.Errorf("Cache-Control = %q, want %q", got, wantCC)
 		}
 	})
 
@@ -134,4 +140,66 @@ func TestCatalogHandler_ListFilms(t *testing.T) {
 	if totalHeader != "2" {
 		t.Errorf("X-Total-Count = %q, want %q", totalHeader, "2")
 	}
+}
+
+func TestCatalogHandler_ListFilms_SkipTotal(t *testing.T) {
+	sampleFilms := []domain.Film{
+		{
+			ID:          1,
+			Slug:        "film-1",
+			Title:       "Film 1",
+			ReleaseYear: 2024,
+			Licensed:    true,
+			PublishedAt: time.Now(),
+		},
+	}
+	const wantCC = "public, max-age=60, stale-while-revalidate=300"
+
+	t.Run("skip_total=1 skips CountFilms and omits X-Total-Count", func(t *testing.T) {
+		repo := &stubFilmRepo{films: sampleFilms}
+		h := handler.NewCatalogHandler(service.NewCatalogService(repo))
+		r := chi.NewRouter()
+		h.Routes(r)
+
+		req := httptest.NewRequest(http.MethodGet, "/films?skip_total=1", nil)
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
+		}
+		if repo.countCalls != 0 {
+			t.Errorf("Count calls = %d, want 0", repo.countCalls)
+		}
+		if got := rec.Header().Get("X-Total-Count"); got != "" {
+			t.Errorf("X-Total-Count = %q, want empty", got)
+		}
+		if got := rec.Header().Get("Cache-Control"); got != wantCC {
+			t.Errorf("Cache-Control = %q, want %q", got, wantCC)
+		}
+	})
+
+	t.Run("default calls CountFilms, sets X-Total-Count and Cache-Control", func(t *testing.T) {
+		repo := &stubFilmRepo{films: sampleFilms}
+		h := handler.NewCatalogHandler(service.NewCatalogService(repo))
+		r := chi.NewRouter()
+		h.Routes(r)
+
+		req := httptest.NewRequest(http.MethodGet, "/films", nil)
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
+		}
+		if repo.countCalls != 1 {
+			t.Errorf("Count calls = %d, want 1", repo.countCalls)
+		}
+		if got := rec.Header().Get("X-Total-Count"); got != "1" {
+			t.Errorf("X-Total-Count = %q, want %q", got, "1")
+		}
+		if got := rec.Header().Get("Cache-Control"); got != wantCC {
+			t.Errorf("Cache-Control = %q, want %q", got, wantCC)
+		}
+	})
 }

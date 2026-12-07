@@ -325,6 +325,30 @@ func TestListHandler(t *testing.T) {
 			}
 		}
 
+		const wantPublicCC = "public, max-age=60, stale-while-revalidate=300"
+		const wantPrivateCC = "private, no-store"
+
+		reqAnon := httptest.NewRequest(http.MethodGet, "/community/popular-lists", nil)
+		recAnon := httptest.NewRecorder()
+		r.ServeHTTP(recAnon, reqAnon)
+		if recAnon.Code != http.StatusOK {
+			t.Fatalf("anon popular-lists status = %d, want 200", recAnon.Code)
+		}
+		if got := recAnon.Header().Get("Cache-Control"); got != wantPublicCC {
+			t.Errorf("anonymous popular-lists Cache-Control = %q, want %q", got, wantPublicCC)
+		}
+
+		reqAuth := httptest.NewRequest(http.MethodGet, "/community/popular-lists", nil)
+		reqAuth.Header.Set("Authorization", "Bearer alice-token")
+		recAuth := httptest.NewRecorder()
+		r.ServeHTTP(recAuth, reqAuth)
+		if recAuth.Code != http.StatusOK {
+			t.Fatalf("auth popular-lists status = %d, want 200", recAuth.Code)
+		}
+		if got := recAuth.Header().Get("Cache-Control"); got != wantPrivateCC {
+			t.Errorf("authenticated popular-lists Cache-Control = %q, want %q", got, wantPrivateCC)
+		}
+
 		req404 := httptest.NewRequest(http.MethodGet, "/users/nobody/lists", nil)
 		rec404 := httptest.NewRecorder()
 		r.ServeHTTP(rec404, req404)

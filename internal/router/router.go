@@ -48,6 +48,7 @@ func New(deps Deps) http.Handler {
 	r.Use(chimiddleware.Recoverer)
 	r.Use(middleware.SecurityHeaders)
 	r.Use(cors(deps.AllowedOrigins))
+	r.Use(chimiddleware.Compress(5))
 
 	r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
