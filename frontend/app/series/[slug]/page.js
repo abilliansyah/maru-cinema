@@ -550,15 +550,16 @@ export default function SeriesDetailPage() {
   return (
     <>
       <Navbar />
-      <main className="min-h-screen bg-black pb-20">
-        <div className="relative w-full h-[400px] sm:h-[500px] overflow-hidden">
+      <main className="min-h-screen bg-[#0b0c0f] pb-20">
+        {/* ── Widescreen Cinema Backdrop ───────────────────────────── */}
+        <div className="relative h-[44vh] min-h-[300px] max-h-[460px] w-full overflow-hidden bg-zinc-950">
           {seriesData.backdrop_path ? (
             <Image
               src={seriesData.backdrop_path}
               alt={seriesData.title}
               fill
               priority
-              className="object-cover object-center"
+              className="object-cover object-center opacity-75"
             />
           ) : seriesData.poster_path ? (
             <Image
@@ -566,25 +567,25 @@ export default function SeriesDetailPage() {
               alt={seriesData.title}
               fill
               priority
-              className="object-cover object-top blur-sm scale-110 opacity-50"
+              className="object-cover object-center blur-md scale-110 opacity-30"
             />
-          ) : (
-            <div className="w-full h-full bg-zinc-950" />
-          )}
-          {/* IDLIX gradients */}
-          <div className="absolute inset-0 bg-gradient-to-r from-black via-black/60 to-transparent" />
-          <div className="absolute inset-0 bg-gradient-to-t from-black via-black/40 to-transparent" />
+          ) : null}
+          <div className="absolute inset-0 bg-gradient-to-t from-[#0b0c0f] via-[#0b0c0f]/55 to-[#0b0c0f]/25" />
+          <div className="absolute inset-0 bg-gradient-to-r from-[#0b0c0f]/80 via-transparent to-[#0b0c0f]/50" />
+        </div>
 
-          {/* Hero Content — bottom-left */}
-          <div className="absolute bottom-0 left-0 right-0 max-w-[1400px] mx-auto px-6 sm:px-10 pb-8">
-            <div className="flex flex-col sm:flex-row items-start sm:items-end gap-5">
-              {/* Poster */}
-              <div className="relative w-32 sm:w-44 aspect-[2/3] rounded overflow-hidden shadow-2xl flex-shrink-0 bg-zinc-900 hidden sm:block">
+        {/* ── Main 3-Column Editorial Layout (IDLIX × Letterboxd) ──── */}
+        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 -mt-32 sm:-mt-40 relative z-10">
+          <div className="grid grid-cols-1 md:grid-cols-[200px_minmax(0,1fr)] lg:grid-cols-[220px_minmax(0,1fr)_268px] gap-7 lg:gap-9 items-start">
+            {/* ── Col 1: Poster & Streaming CTAs ── */}
+            <div className="flex flex-col gap-3 w-44 sm:w-52 md:w-full">
+              <div className="relative aspect-[2/3] w-full rounded-md overflow-hidden bg-zinc-900 ring-1 ring-white/15 shadow-2xl shadow-black/70">
                 {seriesData.poster_path ? (
                   <Image
                     src={seriesData.poster_path}
                     alt={seriesData.title}
                     fill
+                    priority
                     className="object-cover"
                   />
                 ) : (
@@ -594,91 +595,112 @@ export default function SeriesDetailPage() {
                 )}
               </div>
 
-              {/* Info */}
-              <div className="flex-1 min-w-0">
-                {/* Category badge — NO EMOJI */}
-                <span className="inline-flex items-center px-3 py-1 mb-2.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 text-[11px] font-bold uppercase tracking-widest">
-                  SERIAL TV
+              {episodesList.length > 0 && (
+                <button
+                  onClick={() => handlePlayEpisode(activeSeason, 1, episodesList[0])}
+                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-md bg-[#e11d48] hover:bg-[#be123c] text-white font-semibold text-sm transition-colors"
+                >
+                  <Play weight="fill" className="w-4 h-4" />
+                  Putar Episode 1
+                </button>
+              )}
+
+              <button
+                onClick={handleWatchlistToggle}
+                disabled={watchlistLoading}
+                className={`w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md text-xs font-medium border transition-colors disabled:opacity-50 ${
+                  inWatchlist
+                    ? 'bg-[#14181c] border-[#e11d48]/50 text-rose-400'
+                    : 'bg-[#14181c] hover:bg-[#1c2228] border-white/[0.08] text-zinc-300 hover:text-white'
+                }`}
+              >
+                <BookmarkSimple
+                  weight={inWatchlist ? 'fill' : 'regular'}
+                  className="w-3.5 h-3.5 shrink-0"
+                />
+                <span>
+                  {watchlistLoading
+                    ? 'Memproses...'
+                    : inWatchlist
+                    ? 'Tersimpan di Daftar'
+                    : 'Tambah ke Daftar'}
                 </span>
+              </button>
+            </div>
 
-                {/* Title */}
-                <h1 className="text-2xl sm:text-3xl lg:text-4xl font-black text-white tracking-tight leading-tight mb-2">
-                  {seriesData.title}
-                </h1>
-                {seriesData.original_title && seriesData.original_title !== seriesData.title && (
-                  <p className="text-slate-400 text-sm italic mb-2">{seriesData.original_title}</p>
+            {/* ── Col 2: Editorial Series Info ── */}
+            <div className="min-w-0 flex flex-col gap-4 pt-1">
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-zinc-400 font-medium">
+                <span className="uppercase tracking-[0.16em] text-zinc-300 font-semibold">
+                  Serial TV
+                </span>
+                {seriesData.first_air_year > 0 && (
+                  <>
+                    <span className="text-zinc-600">·</span>
+                    <span className="text-zinc-200 tabular-nums">{seriesData.first_air_year}</span>
+                  </>
                 )}
-
-                {/* Meta row */}
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mb-2 text-sm">
-                  {parseFloat(seriesData.vote_average) > 0 && (
-                    <span className="flex items-center gap-1 text-amber-400 font-bold px-2 py-0.5 rounded-full bg-amber-400/10 border border-amber-400/20">
+                {seriesData.number_of_seasons > 0 && (
+                  <>
+                    <span className="text-zinc-600">·</span>
+                    <span>{seriesData.number_of_seasons} Season</span>
+                  </>
+                )}
+                {parseFloat(seriesData.vote_average) > 0 && (
+                  <>
+                    <span className="text-zinc-600">·</span>
+                    <span className="inline-flex items-center gap-1 text-amber-400 font-semibold tabular-nums">
                       <Star weight="fill" className="w-3.5 h-3.5" />
                       {parseFloat(seriesData.vote_average).toFixed(1)}
                     </span>
-                  )}
-                  {seriesData.first_air_year > 0 && (
-                    <span className="text-slate-300 font-semibold">{seriesData.first_air_year}</span>
-                  )}
-                  {seriesData.number_of_seasons > 0 && (
-                    <span className="text-slate-300">• {seriesData.number_of_seasons} Season{seriesData.number_of_seasons > 1 ? 's' : ''}</span>
-                  )}
-                  {seriesData.genres?.map((g) => (
-                    <span key={g.ID || g.slug} className="text-slate-300">• {g.Name || g.name}</span>
+                  </>
+                )}
+              </div>
+
+              <div>
+                <h1 className="text-3xl sm:text-4xl font-bold text-white tracking-tight leading-tight">
+                  {seriesData.title}
+                </h1>
+                {seriesData.original_title && seriesData.original_title !== seriesData.title && (
+                  <p className="text-zinc-400 text-sm italic mt-1">{seriesData.original_title}</p>
+                )}
+              </div>
+
+              <p className="text-zinc-300 text-[15px] leading-7 max-w-prose">
+                {seriesData.overview || 'Sinopsis belum tersedia.'}
+              </p>
+
+              {seriesData.genres && seriesData.genres.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {seriesData.genres.map((g) => (
+                    <span
+                      key={g.ID || g.slug || g.Name || g.name}
+                      className="text-xs text-zinc-300 bg-white/[0.04] border border-white/[0.08] px-2.5 py-1 rounded"
+                    >
+                      {g.Name || g.name}
+                    </span>
                   ))}
                 </div>
+              )}
+            </div>
 
-                {/* Overview */}
-                <p className="text-slate-300 text-sm leading-relaxed line-clamp-2 max-w-2xl mb-4">
-                  {seriesData.overview || 'Sinopsis belum tersedia.'}
-                </p>
-
-                {/* CTA */}
-                <div className="flex flex-wrap items-center gap-3">
-                  {episodesList.length > 0 && (
-                    <button
-                      onClick={() => handlePlayEpisode(activeSeason, 1, episodesList[0])}
-                      className="inline-flex items-center gap-2 px-7 py-3 rounded-full bg-gradient-to-r from-rose-600 via-rose-500 to-amber-500 hover:from-rose-500 hover:to-amber-400 text-white font-bold text-sm transition-all duration-200 hover:scale-105 active:scale-95 shadow-xl shadow-rose-900/40"
-                    >
-                      <Play weight="fill" className="w-4 h-4" />
-                      Putar Episode 1
-                    </button>
-                  )}
-
-                  <button
-                    onClick={handleWatchlistToggle}
-                    disabled={watchlistLoading}
-                    className="inline-flex items-center gap-2 px-5 py-3 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-white font-medium text-sm transition-all border border-white/[0.1] backdrop-blur-md disabled:opacity-50"
-                  >
-                    <BookmarkSimple
-                      weight={inWatchlist ? 'fill' : 'bold'}
-                      className={`w-4 h-4 ${inWatchlist ? 'text-rose-500' : ''}`}
-                    />
-                    {watchlistLoading
-                      ? 'Memproses...'
-                      : inWatchlist
-                      ? 'Di Watchlist'
-                      : 'Tambah ke Watchlist'}
-                  </button>
-                </div>
-              </div>
+            {/* ── Col 3: Letterboxd Sidebar Action Panel ── */}
+            <div className="md:col-span-2 lg:col-span-1">
+              <MediaActionBar
+                layout="sidebar"
+                mediaType="series"
+                mediaSlug={seriesData.slug || slug}
+                title={seriesData.title}
+                posterUrl={seriesData.poster_path || seriesData.backdrop_path || null}
+                releaseYear={seriesData.first_air_year}
+                myLog={communityStats?.my_log || null}
+                stats={communityStats}
+                onLogUpdated={refreshCommunity}
+                logModalOpen={logModalOpen}
+                onLogModalOpenChange={setLogModalOpen}
+              />
             </div>
           </div>
-        </div>
-
-        {/* Letterboxd Community Action Bar */}
-        <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-10 mt-5">
-          <MediaActionBar
-            mediaType="series"
-            mediaSlug={seriesData.slug || slug}
-            title={seriesData.title}
-            posterUrl={seriesData.poster_path || seriesData.backdrop_path || null}
-            releaseYear={seriesData.first_air_year}
-            myLog={communityStats?.my_log || null}
-            onLogUpdated={refreshCommunity}
-            logModalOpen={logModalOpen}
-            onLogModalOpenChange={setLogModalOpen}
-          />
         </div>
 
         {/* Video Player Section */}

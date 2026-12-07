@@ -9,8 +9,6 @@ import {
   BookmarkSimple,
   ShareNetwork,
   Star,
-  Clock,
-  Calendar,
   ArrowLeft,
 } from '@phosphor-icons/react';
 import Navbar from '@/components/Navbar';
@@ -183,154 +181,92 @@ export default function FilmDetailPage() {
   }
 
   const inWatchlist = isInWatchlist(film.slug);
-  const backdropSrc = film.poster_url || film.poster_path || null;
+  const posterSrc = film.poster_url || film.poster_path || null;
+  const heroBackdrop = tmdb?.backdropUrl || null;
+  const displayRating =
+    tmdb?.rating ||
+    (film.vote_average > 0
+      ? typeof film.vote_average === 'number'
+        ? film.vote_average.toFixed(1)
+        : film.vote_average
+      : null);
 
   return (
     <>
       <Navbar />
-      <main className="min-h-screen bg-black">
-        {/* ── Hero / Backdrop ──────────────────────────────────────── */}
-        <div className="relative h-[60vh] overflow-hidden">
-          {/* Blurred background image - Lebih terang */}
-          {backdropSrc && (
+      <main className="min-h-screen bg-[#0b0c0f]">
+        {/* ── Widescreen Cinema Backdrop ───────────────────────────── */}
+        <div className="relative h-[44vh] min-h-[300px] max-h-[460px] w-full overflow-hidden bg-zinc-950">
+          {heroBackdrop ? (
             <Image
-              src={backdropSrc}
+              src={heroBackdrop}
               alt={film.title}
               fill
-              className="object-cover object-top opacity-70 blur-sm scale-110"
+              className="object-cover object-center opacity-75"
               priority
             />
-          )}
+          ) : posterSrc ? (
+            <Image
+              src={posterSrc}
+              alt={film.title}
+              fill
+              className="object-cover object-center opacity-30 blur-md scale-110"
+              priority
+            />
+          ) : null}
 
-          {/* Gradient overlays - IDLIX style (lebih terang) */}
-          <div className="absolute inset-0 bg-gradient-to-t from-black via-black/50 to-transparent" />
-          <div className="absolute inset-0 bg-gradient-to-r from-black/85 via-black/60 to-transparent" />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#0b0c0f] via-[#0b0c0f]/55 to-[#0b0c0f]/25" />
+          <div className="absolute inset-0 bg-gradient-to-r from-[#0b0c0f]/80 via-transparent to-[#0b0c0f]/50" />
         </div>
 
-        {/* ── Content (overlapping the backdrop) ───────────────────── */}
-        <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 -mt-36 relative z-10 pb-16">
-          <div className="flex flex-col sm:flex-row gap-6 items-start sm:items-end">
-            {/* ── Poster ── */}
-            <div className="w-36 sm:w-48 shrink-0 aspect-[2/3] rounded overflow-hidden shadow-2xl border border-white/[0.06] relative">
-              {backdropSrc ? (
-                <Image
-                  src={backdropSrc}
-                  alt={film.title}
-                  fill
-                  className="object-cover"
-                  priority
-                />
-              ) : (
-                <div className="w-full h-full bg-zinc-800 flex items-center justify-center">
-                  <Play weight="fill" className="w-10 h-10 text-zinc-600" />
-                </div>
-              )}
-            </div>
-
-            {/* ── Film Info ── */}
-            <div className="flex flex-col gap-2.5 flex-1">
-              {/* Category Badge — No emoji */}
-              <div className="flex items-center gap-2 mb-1">
-                <span className="inline-flex items-center px-3 py-1 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30 text-[11px] font-bold tracking-widest uppercase shadow-sm">
-                  FILM
-                </span>
-              </div>
-
-              {/* Tagline */}
-              {tmdb?.tagline && (
-                <p className="italic font-serif text-slate-300 text-xs sm:text-sm tracking-wide drop-shadow">
-                  {tmdb.tagline}
-                </p>
-              )}
-
-              {/* Title / Logo TMDB */}
-              {tmdb?.logoUrl ? (
-                <div className="my-1">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={tmdb.logoUrl}
+        {/* ── Main 3-Column Editorial Layout (IDLIX × Letterboxd) ──── */}
+        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 -mt-32 sm:-mt-40 relative z-10 pb-12">
+          <div className="grid grid-cols-1 md:grid-cols-[200px_minmax(0,1fr)] lg:grid-cols-[220px_minmax(0,1fr)_268px] gap-7 lg:gap-9 items-start">
+            {/* ── Col 1: Poster & Streaming CTAs ── */}
+            <div className="flex flex-col gap-3 w-44 sm:w-52 md:w-full">
+              <div className="relative aspect-[2/3] w-full rounded-md overflow-hidden bg-zinc-900 ring-1 ring-white/15 shadow-2xl shadow-black/70">
+                {posterSrc ? (
+                  <Image
+                    src={posterSrc}
                     alt={film.title}
-                    className="max-h-20 sm:max-h-24 max-w-[280px] sm:max-w-[360px] object-contain object-left filter drop-shadow-[0_4px_16px_rgba(0,0,0,0.9)]"
+                    fill
+                    className="object-cover"
+                    priority
                   />
-                </div>
-              ) : (
-                <h1 className="font-cinematic text-3xl sm:text-4xl font-black text-white tracking-[0.1em] uppercase leading-tight drop-shadow">
-                  {film.title}
-                </h1>
-              )}
-
-              {/* Meta row */}
-              <div className="flex flex-wrap items-center gap-3 text-slate-300 text-xs sm:text-sm font-medium">
-                {(tmdb?.rating || film.vote_average > 0) && (
-                  <span className="flex items-center gap-1 text-amber-400 font-bold px-2 py-0.5 rounded-full bg-amber-400/10 border border-amber-400/20">
-                    <Star weight="fill" className="w-3.5 h-3.5 text-amber-400" />
-                    {(tmdb?.rating || (typeof film.vote_average === 'number' ? film.vote_average.toFixed(1) : film.vote_average))}
-                  </span>
-                )}
-                {film.release_year && (
-                  <span className="flex items-center gap-1 text-slate-300 font-semibold">
-                    <Calendar weight="bold" className="w-4 h-4" />
-                    {film.release_year}
-                  </span>
-                )}
-                {film.runtime_min > 0 && (
-                  <span className="flex items-center gap-1 text-slate-300">
-                    <Clock weight="bold" className="w-4 h-4" />
-                    {formatDuration(film.runtime_min) || `${film.runtime_min} menit`}
-                  </span>
+                ) : (
+                  <div className="w-full h-full flex items-center justify-center">
+                    <Play weight="fill" className="w-10 h-10 text-zinc-600" />
+                  </div>
                 )}
               </div>
 
-              {/* Genre chips */}
-              {film.genres && film.genres.length > 0 && (
-                <div className="flex flex-wrap gap-1.5">
-                  {film.genres.map((genre) => (
-                    <span
-                      key={genre}
-                      className="bg-white/[0.05] border border-white/[0.08] text-xs text-slate-300 px-3 py-1 rounded-full backdrop-blur-sm"
-                    >
-                      {genre}
-                    </span>
-                  ))}
-                </div>
-              )}
+              <Link
+                href={`/watch/${film.slug}`}
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-md bg-[#e11d48] hover:bg-[#be123c] text-white font-semibold text-sm transition-colors"
+              >
+                <Play weight="fill" className="w-4 h-4" />
+                Tonton Sekarang
+              </Link>
 
-              {/* Synopsis */}
-              {film.synopsis && (
-                <p className="text-slate-300 text-sm leading-relaxed line-clamp-4 max-w-2xl">
-                  {film.synopsis}
-                </p>
-              )}
-
-              {/* CTA Buttons */}
-              <div className="flex flex-wrap gap-3 pt-2">
-                {/* Tonton Sekarang */}
-                <Link
-                  href={`/watch/${film.slug}`}
-                  className="inline-flex items-center gap-2 px-7 py-3 rounded-full bg-gradient-to-r from-rose-600 via-rose-500 to-amber-500 hover:from-rose-500 hover:to-amber-400 text-white font-bold text-sm transition-all duration-200 hover:scale-105 active:scale-95 shadow-xl shadow-rose-900/40"
-                >
-                  <Play weight="fill" className="w-4 h-4" />
-                  Tonton Sekarang
-                </Link>
-
-                {/* Watchlist */}
+              <div className="grid grid-cols-2 gap-2">
                 <button
                   onClick={handleWatchlistToggle}
                   disabled={watchlistLoading}
-                  className="inline-flex items-center gap-2 px-5 py-3 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-white font-medium text-sm transition-all border border-white/[0.1] backdrop-blur-md disabled:opacity-50"
+                  className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md text-xs font-medium border transition-colors disabled:opacity-50 ${
+                    inWatchlist
+                      ? 'bg-[#14181c] border-[#e11d48]/50 text-rose-400'
+                      : 'bg-[#14181c] hover:bg-[#1c2228] border-white/[0.08] text-zinc-300 hover:text-white'
+                  }`}
                 >
                   <BookmarkSimple
-                    weight={inWatchlist ? 'fill' : 'bold'}
-                    className={`w-4 h-4 ${inWatchlist ? 'text-rose-500' : ''}`}
+                    weight={inWatchlist ? 'fill' : 'regular'}
+                    className="w-3.5 h-3.5 shrink-0"
                   />
-                  {watchlistLoading
-                    ? 'Memproses...'
-                    : inWatchlist
-                    ? 'Hapus dari Daftar'
-                    : 'Tambah ke Daftar'}
+                  <span className="truncate">
+                    {watchlistLoading ? '...' : inWatchlist ? 'Tersimpan' : 'Daftar'}
+                  </span>
                 </button>
 
-                {/* Share */}
                 <button
                   onClick={() => {
                     if (navigator.share) {
@@ -339,48 +275,126 @@ export default function FilmDetailPage() {
                         text: film.synopsis,
                         url: window.location.href,
                       });
+                    } else if (navigator.clipboard) {
+                      navigator.clipboard.writeText(window.location.href).catch(() => {});
                     }
                   }}
-                  className="inline-flex items-center gap-2 px-5 py-3 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-white font-medium text-sm transition-all border border-white/[0.1] backdrop-blur-md"
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md bg-[#14181c] hover:bg-[#1c2228] border border-white/[0.08] text-zinc-300 hover:text-white text-xs font-medium transition-colors"
                 >
-                  <ShareNetwork weight="bold" className="w-4 h-4" />
-                  Bagikan
+                  <ShareNetwork weight="regular" className="w-3.5 h-3.5 shrink-0" />
+                  <span>Bagikan</span>
                 </button>
               </div>
+            </div>
 
-              {/* Letterboxd Community Action Bar */}
-              <div className="pt-2">
-                <MediaActionBar
-                  mediaType="film"
-                  mediaSlug={film.slug}
-                  title={film.title}
-                  posterUrl={backdropSrc}
-                  releaseYear={film.release_year}
-                  myLog={communityStats?.my_log || null}
-                  onLogUpdated={refreshCommunity}
-                  logModalOpen={logModalOpen}
-                  onLogModalOpenChange={setLogModalOpen}
-                />
+            {/* ── Col 2: Editorial Film Info ── */}
+            <div className="min-w-0 flex flex-col gap-4 pt-1">
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-zinc-400 font-medium">
+                <span className="uppercase tracking-[0.16em] text-zinc-300 font-semibold">
+                  Film
+                </span>
+                {film.release_year > 0 && (
+                  <>
+                    <span className="text-zinc-600">·</span>
+                    <span className="text-zinc-200 tabular-nums">{film.release_year}</span>
+                  </>
+                )}
+                {film.runtime_min > 0 && (
+                  <>
+                    <span className="text-zinc-600">·</span>
+                    <span>{formatDuration(film.runtime_min) || `${film.runtime_min} mnt`}</span>
+                  </>
+                )}
+                {displayRating && (
+                  <>
+                    <span className="text-zinc-600">·</span>
+                    <span className="inline-flex items-center gap-1 text-amber-400 font-semibold tabular-nums">
+                      <Star weight="fill" className="w-3.5 h-3.5" />
+                      {displayRating}
+                    </span>
+                  </>
+                )}
               </div>
+
+              {tmdb?.logoUrl ? (
+                <div>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={tmdb.logoUrl}
+                    alt={film.title}
+                    className="max-h-20 sm:max-h-24 max-w-[300px] sm:max-w-[360px] object-contain object-left filter drop-shadow-[0_4px_14px_rgba(0,0,0,0.85)]"
+                  />
+                </div>
+              ) : (
+                <h1 className="text-3xl sm:text-4xl font-bold text-white tracking-tight leading-tight">
+                  {film.title}
+                </h1>
+              )}
+
+              {tmdb?.tagline && (
+                <p className="italic font-serif text-zinc-400 text-sm sm:text-[15px] tracking-wide">
+                  {tmdb.tagline}
+                </p>
+              )}
+
+              {film.synopsis && (
+                <p className="text-zinc-300 text-[15px] leading-7 max-w-prose">
+                  {film.synopsis}
+                </p>
+              )}
+
+              {film.genres && film.genres.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {film.genres.map((genre) => (
+                    <span
+                      key={genre}
+                      className="text-xs text-zinc-300 bg-white/[0.04] border border-white/[0.08] px-2.5 py-1 rounded"
+                    >
+                      {genre}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* ── Col 3: Letterboxd Sidebar Action Panel ── */}
+            <div className="md:col-span-2 lg:col-span-1">
+              <MediaActionBar
+                layout="sidebar"
+                mediaType="film"
+                mediaSlug={film.slug}
+                title={film.title}
+                posterUrl={posterSrc}
+                releaseYear={film.release_year}
+                myLog={communityStats?.my_log || null}
+                stats={communityStats}
+                onLogUpdated={refreshCommunity}
+                logModalOpen={logModalOpen}
+                onLogModalOpenChange={setLogModalOpen}
+              />
             </div>
           </div>
         </div>
 
         {/* ── Community Reviews Section ─────────────────────────────── */}
-        <CommunityReviewsSection
-          mediaType="film"
-          mediaSlug={film.slug}
-          communityStats={communityStats}
-          onOpenLogModal={() => setLogModalOpen(true)}
-          refreshKey={communityRefreshKey}
-        />
+        <div className="border-t border-white/[0.07]">
+          <CommunityReviewsSection
+            mediaType="film"
+            mediaSlug={film.slug}
+            communityStats={communityStats}
+            onOpenLogModal={() => setLogModalOpen(true)}
+            refreshKey={communityRefreshKey}
+          />
+        </div>
 
         {/* ── Trailer Section ───────────────────────────────────────── */}
         {film.trailer_url && (
-          <section className="py-12 bg-[#0d0d0d]">
-            <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8">
-              <h2 className="text-lg font-bold text-white mb-4 tracking-tight">Trailer</h2>
-              <div className="aspect-video rounded overflow-hidden bg-zinc-900 border border-white/[0.06] shadow-2xl max-w-3xl">
+          <section className="py-12 border-t border-white/[0.07]">
+            <div className="max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8">
+              <h2 className="text-xs uppercase tracking-[0.16em] text-zinc-400 font-semibold mb-4">
+                Trailer Resmi
+              </h2>
+              <div className="aspect-video rounded-md overflow-hidden bg-zinc-900 border border-white/[0.08] max-w-3xl">
                 <iframe
                   src={film.trailer_url}
                   className="w-full h-full"
