@@ -213,12 +213,44 @@ func TestFilmStore_Search(t *testing.T) {
 			WithArgs("+spider* +man* +2024*", "spider-man + (2024)", "spider-man + (2024)%", "% spider-man + (2024)%", 10).
 			WillReturnRows(filmRows)
 
+		mock.ExpectQuery(`SELECT id, slug, title, synopsis, poster_url, trailer_url, stream_url, release_year, runtime_min, COALESCE\(vote_average, 7\.5\), licensed, published_at FROM films WHERE licensed = 1 AND published_at <= NOW\(\) AND REPLACE\(.*LOWER\(title\).*\) LIKE \?`).
+			WithArgs("%spiderman2024%", 10).
+			WillReturnRows(sqlmock.NewRows(filmCols))
+
 		films, err := store.Search(ctx, "spider-man + (2024)", 10)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
 		if len(films) != 0 {
 			t.Fatalf("expected 0 films, got %d", len(films))
+		}
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Errorf("unmet sqlmock expectations: %v", err)
+		}
+	})
+
+	t.Run("compound spacing mismatch like 'avengers end game' falls back to compact title search", func(t *testing.T) {
+		mock.ExpectQuery(`SELECT id, slug, title, synopsis, poster_url, trailer_url, stream_url, release_year, runtime_min, COALESCE\(vote_average, 7\.5\), licensed, published_at FROM films WHERE licensed = 1 AND published_at <= NOW\(\) AND MATCH\(title, synopsis\) AGAINST\(\? IN BOOLEAN MODE\)`).
+			WithArgs("+avengers* +end* +game*", "avengers end game", "avengers end game%", "% avengers end game%", 10).
+			WillReturnRows(sqlmock.NewRows(filmCols))
+
+		fallbackRows := sqlmock.NewRows(filmCols).
+			AddRow(4, "avengers-endgame-2019", "Avengers: Endgame", "Final battle", "p4.jpg", "", "s4.m3u8", 2019, 181, 8.4, true, now)
+
+		mock.ExpectQuery(`SELECT id, slug, title, synopsis, poster_url, trailer_url, stream_url, release_year, runtime_min, COALESCE\(vote_average, 7\.5\), licensed, published_at FROM films WHERE licensed = 1 AND published_at <= NOW\(\) AND REPLACE\(.*LOWER\(title\).*\) LIKE \?`).
+			WithArgs("%avengersendgame%", 10).
+			WillReturnRows(fallbackRows)
+
+		mock.ExpectQuery(`SELECT fg\.film_id, g\.id, g\.slug, g\.name FROM genres g JOIN film_genres fg ON fg\.genre_id = g\.id WHERE fg\.film_id IN \(\?\) ORDER BY g\.name`).
+			WithArgs(int64(4)).
+			WillReturnRows(sqlmock.NewRows([]string{"film_id", "id", "slug", "name"}).AddRow(4, 1, "action", "Action"))
+
+		films, err := store.Search(ctx, "avengers end game", 10)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(films) != 1 || films[0].Slug != "avengers-endgame-2019" {
+			t.Fatalf("unexpected films: %+v", films)
 		}
 		if err := mock.ExpectationsWereMet(); err != nil {
 			t.Errorf("unmet sqlmock expectations: %v", err)

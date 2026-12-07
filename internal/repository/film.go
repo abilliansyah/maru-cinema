@@ -182,6 +182,18 @@ func buildFulltextBooleanQuery(q string) string {
 	return strings.Join(tokens, " ")
 }
 
+// compactAlnum strips whitespace and common title punctuation (spaces, hyphens, colons, apostrophes, dots)
+// so compound-word spacing mismatches like "avengers end game" match "Avengers: Endgame" and "spiderman" matches "Spider-Man".
+func compactAlnum(q string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(q) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
 // Search returns licensed, published films whose title or synopsis matches the query with prefix and relevance ranking.
 func (s *FilmStore) Search(ctx context.Context, query string, limit int) ([]domain.Film, error) {
 	trimmed := strings.TrimSpace(query)
@@ -254,6 +266,33 @@ func (s *FilmStore) Search(ctx context.Context, query string, limit int) ([]doma
 	if err != nil {
 		return nil, err
 	}
+
+	// Tier-2 fallback: when strict FULLTEXT/prefix returns 0 rows, match against normalized
+	// compact title (ignoring spaces, colons, hyphens, apostrophes, dots) so queries like
+	// "avengers end game" match "Avengers: Endgame" and "spiderman" matches "Spider-Man".
+	if len(films) == 0 {
+		if compact := compactAlnum(trimmed); len(compact) >= 3 {
+			const fallbackStmt = `
+				SELECT id, slug, title, synopsis, poster_url, trailer_url, stream_url, release_year, runtime_min, COALESCE(vote_average, 7.5), licensed, published_at
+				FROM films
+				WHERE licensed = 1 AND published_at <= NOW()
+					AND REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(LOWER(title), ' ', ''), '-', ''), ':', ''), '''', ''), '.', '') LIKE ?
+				ORDER BY
+					COALESCE(vote_average, 7.5) DESC,
+					release_year DESC,
+					published_at DESC
+				LIMIT ?`
+
+			fbRows, fbErr := s.db.QueryContext(ctx, fallbackStmt, "%"+compact+"%", clampLimit(limit))
+			if fbErr == nil {
+				defer fbRows.Close()
+				if fbFilms, collectErr := collectFilms(fbRows); collectErr == nil {
+					films = fbFilms
+				}
+			}
+		}
+	}
+
 	if err := s.loadGenresForFilms(ctx, films); err != nil {
 		return nil, err
 	}
