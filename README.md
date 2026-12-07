@@ -1,253 +1,119 @@
-# Film Streaming Platform
+# MARU Cinema
 
-Aplikasi streaming film self-hosted dengan arsitektur clean, dibangun menggunakan Go (backend) dan Next.js (frontend).
+Platform **streaming film & serial TV + komunitas penikmat film ala Letterboxd** yang dibangun dengan **Go (backend)**, **MySQL 8 (database)**, dan **Next.js 14 App Router (frontend)**.
 
-## 🎯 Fitur
-
-- 🎬 Katalog film dengan detail lengkap
-- 🔍 Pencarian film real-time
-- 📺 Video player dengan kontrol lengkap
-- 👤 Autentikasi user (register/login)
-- 📚 Watchlist personal
-- 🎨 UI modern dengan design system Vibrant & Block-based
-- 📱 Responsive design (mobile, tablet, desktop)
-- 🌙 Dark mode by default
-
-## 🏗️ Arsitektur
-
-### Backend (Go)
-```
-cmd/api/main.go        → Composition root
-internal/domain/       → Domain entities & rules
-internal/service/      → Use cases & business logic
-internal/repository/   → Data access layer (MySQL)
-internal/handler/      → HTTP handlers
-internal/middleware/   → Auth, CORS, logging, security, rate limit
-internal/config/       → Configuration
-migrations/            → Database migrations
-```
-
-### Frontend (Next.js)
-```
-app/                   → Next.js pages & routes
-components/            → Reusable UI components
-lib/                   → API client
-hooks/                 → Custom React hooks
-public/                → Static assets
-```
-
-## 🚀 Getting Started
-
-### Prerequisites
-
-- Go 1.22+
-- Node.js 18+
-- MySQL 8.0+
-- Git
-
-### Backend Setup
-
-1. **Clone repository**
-```bash
-git clone <repository-url>
-cd film-api
-```
-
-2. **Setup database**
-```bash
-# Buat database
-mysql -u root -p < migrations/0001_init.sql
-```
-
-3. **Configure environment**
-```bash
-# Buat file .env di root project
-cp .env.example .env
-
-# Edit .env dengan kredensial Anda:
-MYSQL_DSN=user:password@tcp(localhost:3306)/film_api?parseTime=true
-JWT_SECRET=your-secret-key-change-this
-ALLOWED_ORIGINS=http://localhost:3000
-ADDR=:8080
-```
-
-4. **Install dependencies & run**
-```bash
-go mod download
-go run ./cmd/api
-```
-
-Backend akan berjalan di `http://localhost:8080`
-
-### Frontend Setup
-
-1. **Navigate to frontend**
-```bash
-cd frontend
-```
-
-2. **Install dependencies**
-```bash
-npm install
-```
-
-3. **Configure environment**
-```bash
-# Buat file .env.local
-echo "NEXT_PUBLIC_API_URL=http://localhost:8080" > .env.local
-```
-
-4. **Run development server**
-```bash
-npm run dev
-```
-
-Frontend akan berjalan di `http://localhost:3000`
-
-## 📝 API Endpoints
-
-### Health Check
-- `GET /healthz` - Health probe & status database
-
-### Authentication (Rate limit: 15 req/min)
-- `POST /auth/register` - Register user baru (`username`, `email`, `password`)
-- `POST /auth/login` - Login user (`email`, `password`) → returns JWT token
-
-### Film Catalog (Rate limit: 120 req/min)
-- `GET /films` - List semua film (Query: `genre`, `page`, `limit`)
-- `GET /films/{slug}` - Detail film berdasarkan slug
-- `GET /search?q={query}` - Pencarian film (maks. 100 karakter)
-
-### TV Series (Rate limit: 120 req/min)
-- `GET /series` - List serial TV (Query: `genre`, `page`, `limit`)
-- `GET /series/{slug}` - Detail serial TV beserta daftar seasons
-- `GET /series/{slug}/seasons/{season}` - Daftar episode per season
-
-### Playback & Streams (Protected - Requires Bearer Token)
-- `GET /films/{slug}/playback` - Mendapatkan stream URL & subtitle film
-- `GET /series/{slug}/seasons/{season}/episodes/{episode}/playback` - Mendapatkan stream URL episode serial
-
-### Watchlist (Protected - Requires Bearer Token)
-- `GET /watchlist` - Mendapatkan daftar watchlist user
-- `POST /watchlist` - Menambahkan film/series ke watchlist (`{"film_id": 1}`)
-- `DELETE /watchlist/{id}` - Menghapus item dari watchlist
-
-### Admin (Protected - Requires X-Admin-Key Header)
-- `POST /admin/refresh-mirrors` - Trigger refresh mirror domains
-- `POST /admin/clear-cache` - Clear cache stream/mirrors
-
-## 🎨 Design System
-
-### Colors
-- **Primary**: Rose (#E11D48)
-- **Secondary**: Pink (#FB7185)
-- **Accent**: Blue (#2563EB)
-- **Background**: Slate 950
-- **Card**: Slate 900
-
-### Typography
-- **Font**: Inter (Google Fonts)
-- **Weights**: 300, 400, 500, 600, 700
-
-### Icons
-- **Library**: Phosphor Icons
-- **Style**: Bold weight untuk UI utama
-
-## 🔐 Authentication Flow
-
-1. User register dengan email & password
-2. Password di-hash menggunakan bcrypt
-3. Login menghasilkan JWT token
-4. Token disimpan di localStorage
-5. Token dikirim di header `Authorization: Bearer <token>`
-6. Backend memvalidasi token untuk protected endpoints
-
-## 📦 Database Schema
-
-### Tables
-- `users` - User accounts
-- `films` - Film catalog
-- `genres` - Genre list
-- `film_genres` - Many-to-many relation
-- `watchlist_items` - User's saved films
-
-## 🧪 Testing
-
-### Backend
-```bash
-go test ./...
-go test -race ./...  # Test untuk concurrency
-go vet ./...
-```
-
-### Frontend
-```bash
-npm run lint
-```
-
-## 🚢 Production Deployment
-
-### Backend
-```bash
-# Build binary
-go build -o bin/maru-api ./cmd/api
-
-# Run with systemd atau Docker
-./bin/maru-api
-```
-
-### Frontend
-```bash
-# Build production
-npm run build
-
-# Start production server
-npm start
-```
-
-## 📚 Tech Stack
-
-### Backend
-- **Language**: Go 1.22+
-- **Router**: chi v5
-- **Database**: MySQL 8.0 dengan driver `go-sql-driver/mysql`
-- **Auth**: JWT (`golang-jwt/jwt/v5`) + bcrypt
-- **Architecture**: Clean Architecture (Hexagonal)
-
-### Frontend
-- **Framework**: Next.js 14
-- **UI**: Tailwind CSS
-- **Icons**: Phosphor Icons
-- **State**: React Hooks (useState, useEffect, useContext)
-- **HTTP Client**: Fetch API
-
-## 🎯 Roadmap
-
-- [ ] Genre filtering
-- [ ] Film recommendations
-- [ ] User ratings & reviews
-- [ ] Multiple video qualities
-- [ ] Subtitle support
-- [ ] Continue watching
-- [ ] Admin dashboard
-- [ ] Analytics & metrics
-
-## 📄 License
-
-MIT License - Lihat file LICENSE untuk detail
-
-## 👥 Contributing
-
-Contributions welcome! Please read CONTRIBUTING.md first.
-
-## 🐛 Bug Reports
-
-Laporkan bug di Issues dengan template yang tersedia.
-
-## 📧 Contact
-
-Untuk pertanyaan atau diskusi, buka Discussion di repository ini.
+Menggabungkan pengalaman sinematik **IDLIX** (Hero full-screen HD + logo judul resmi + auto-trailer + pemutar HLS dengan subtitle Indonesia) dengan kedalaman editorial **Letterboxd** (log tontonan, rating setengah bintang `0.5–5.0★`, ulasan dengan proteksi spoiler, custom list dengan kolase 4 poster, dan profil publik pengguna).
 
 ---
 
-**Note**: Aplikasi ini untuk tujuan edukasi. Pastikan Anda memiliki hak untuk mendistribusikan konten video yang Anda host.
+## Fitur Utama
+
+### Streaming & Katalog
+- **Hero Full-Screen HD**: Backdrop TMDB resolusi `/original`, logo judul resmi PNG transparan, tagline italic, dan pemutaran trailer YouTube otomatis (2 detik poster → 30 detik trailer).
+- **Katalog Film & Serial TV**: Ribuan judul dengan filter, paginasi, detail 3 kolom (*IDLIX × Letterboxd*), pemilih season/episode, dan pemutar HLS (`hls.js`) dengan subtitle WebVTT Bahasa Indonesia.
+- **Pencarian Cerdas 2-Tier**: Autocomplete prediktif di Navbar + halaman `/search` yang menggabungkan film & serial TV, kebal *stopword* InnoDB (`"the sixth"` → *The Sixth Sense*) dan spasi kata majemuk (`"avengers end game"` → *Avengers: Endgame*).
+- **Lanjutkan Menonton & Daftar Tonton**: Pelacakan progres tontonan otomatis (`watch_history`) serta watchlist terpadu untuk Film & Serial TV (`/watchlist`).
+
+### Komunitas ala Letterboxd
+- **Log, Rating & Review**: Tandai **Ditonton**, **Suka (❤️)**, beri rating **`0.5–5.0★`**, tulis ulasan dengan flag **Mengandung Spoiler**, dan beri ❤️ pada ulasan pengguna lain.
+- **Histogram Rating 10-Bar**: Distribusi rating komunitas MARU di setiap halaman detail film/serial dan profil pengguna.
+- **Custom List Publik & Privat (`/lists`, `/lists/[id]`)**: Buat daftar film/serial bernomor (*ranked*) atau bebas, lengkap dengan kartu kolase 4 poster, catatan per judul, dan rating pribadi pembuat list.
+- **Profil Publik (`/u/[username]`)**: Username unik otomatis (bisa diedit), bio, statistik tontonan, histogram rating, tab *Ditonton & Rating*, *Review*, dan *List*.
+
+### Operasional & Admin (`/admin`)
+- **Dynamic IDLIX Mirror Manager**: Auto-discovery mirror aktif, pemantauan latensi/kesehatan, tambah/aktifkan/hapus mirror yang tersimpan di MySQL.
+- **Manajemen Cookie Sesi IDLIX**: Konfigurasi cookie sesi terverifikasi untuk playback HD yang tersimpan persisten di MySQL (`app_settings`).
+- **Auto-Sync Katalog Berkala & Impor 1-Klik**: Sinkronisasi otomatis film & serial terbaru tiap 6 jam (`SYNC_INTERVAL_HOURS`), backfill halaman lama, serta pencarian langsung ke IDLIX + impor 1 klik (judul atau URL).
+
+### Optimasi Performa
+- Kompresi **Gzip** (`chimiddleware.Compress(5)`), header **`Cache-Control`** (khusus publik anonim; `private, no-store` untuk respons personal), `skip_total=1` & index komposit `idx_films_licensed_published`.
+- Poster TMDB langsung dari CDN (`images: { unoptimized: true }`), deduplikasi *in-flight* + *stale-while-revalidate* di `/api/featured`, serta pemuatan paralel homepage tanpa terblokir TMDB.
+
+---
+
+## Prasyarat
+
+- **Go** 1.22+
+- **Node.js** 18+
+- **MySQL** 8.0+
+- **TMDB API Key (v3)** — untuk logo judul resmi, backdrop HD, tagline, dan daftar film populer
+
+---
+
+## Cara Menjalankan (Local Development)
+
+### 1. Konfigurasi Environment
+
+Buat file `.env` di root proyek (lihat `.env.example`):
+
+```env
+ADDR=:8080
+MYSQL_DSN=root:@tcp(127.0.0.1:3306)/film_api?parseTime=true
+JWT_SECRET=ganti-dengan-secret-panjang-minimal-32-karakter
+ADMIN_KEY=ganti-dengan-admin-key-rahasia
+ALLOWED_ORIGINS=http://localhost:3000
+SYNC_INTERVAL_HOURS=6
+```
+
+Buat file `frontend/.env.local` (Next.js membaca `TMDB_API_KEYS` dari sini):
+
+```env
+NEXT_PUBLIC_API_URL=http://localhost:8080
+API_BASE_URL=http://localhost:8080
+TMDB_API_KEYS=your_tmdb_v3_api_key_here
+```
+
+### 2. Migrasi Database MySQL
+
+Jalankan migrasi di folder `migrations/` secara berurutan (`000001_init_schema.up.sql` / `0001_init.sql` hingga `0013_perf_indexes.up.sql`) pada database `film_api`.
+
+### 3. Jalankan Backend Go (`:8080`)
+
+```powershell
+go mod download
+go build -o api.exe ./cmd/api
+.\api.exe
+```
+
+Verifikasi kesehatan backend: `GET http://localhost:8080/healthz`
+
+### 4. Jalankan Frontend Next.js (`:3000`)
+
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+
+Untuk performa mode produksi:
+
+```powershell
+cd frontend
+npm run build
+npm start
+```
+
+Buka `http://localhost:3000` (dan `http://localhost:3000/admin` untuk manajemen mirror, cookie sesi, auto-sync, dan impor IDLIX).
+
+---
+
+## Pengujian (Testing)
+
+```powershell
+# Backend Go (seluruh paket dengan race detector)
+go test -race -count=1 ./...
+
+# Frontend Next.js (unit test, ESLint, production build)
+cd frontend
+npm test
+npx next lint
+npm run build
+```
+
+---
+
+## Dokumentasi Lanjutan
+
+- [ARCHITECTURE.md](ARCHITECTURE.md) — Arsitektur sistem lengkap, skema database (`0001..0013`), peta API, dan alur data.
+- [AGENTS.md](AGENTS.md) — Panduan teknis ringkas untuk AI coding assistant (aturan arsitektur, design system, dan daftar *gotcha*).
+- [docs/superpowers/](docs/superpowers/) — Dokumen spesifikasi desain & rencana implementasi fitur.
