@@ -176,12 +176,16 @@ export default function Navbar() {
       {/* ── Main Navbar ──────────────────────────────────────────────────── */}
       <nav
         className={`fixed top-0 inset-x-0 z-50 transition-all duration-300 ${
-          scrolled
-            ? 'bg-[#07080b]/90 backdrop-blur-xl border-b border-white/[0.08] shadow-2xl shadow-black/80'
-            : 'bg-gradient-to-b from-[#07080b]/90 via-[#07080b]/40 to-transparent'
+          scrolled ? 'px-3 sm:px-6 pt-2.5' : 'px-0 pt-0'
         }`}
       >
-        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+        <div
+          className={`max-w-[1440px] mx-auto flex items-center justify-between gap-4 transition-all duration-300 ${
+            scrolled
+              ? 'h-14 px-5 sm:px-7 rounded-full bg-black/75 backdrop-blur-xl border border-white/[0.08] shadow-2xl shadow-black/70'
+              : 'h-16 px-4 sm:px-6 lg:px-8 bg-transparent border border-transparent'
+          }`}
+        >
 
           {/* MARU Logo - Crisp Editorial Wordmark */}
           <Link
@@ -202,10 +206,10 @@ export default function Navbar() {
                 <Link
                   key={href}
                   href={href}
-                  className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-md text-xs font-semibold tracking-wide transition-colors ${
+                  className={`flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-semibold tracking-wide transition-colors ${
                     active
-                      ? 'bg-[#e11d48] text-white'
-                      : 'text-zinc-300 hover:text-white hover:bg-white/[0.06]'
+                      ? 'bg-[#e11d48]/20 text-rose-400 border border-[#e11d48]/25'
+                      : 'text-zinc-200 hover:text-white hover:bg-white/[0.06] border border-transparent'
                   }`}
                 >
                   {Icon && <Icon weight={active ? 'fill' : 'regular'} className="w-3.5 h-3.5" aria-hidden="true" />}
@@ -392,50 +396,54 @@ export default function Navbar() {
               </button>
             )}
 
-            {/* User menu / Akun */}
+            {/* User menu / Profil */}
             {isAuthenticated ? (
               <div className="relative">
                 <button
                   onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
-                  className="flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-slate-300 hover:text-white transition-colors duration-150"
+                  className="flex items-center gap-2 pl-1 pr-2.5 py-1 rounded-full text-sm font-medium text-zinc-100 hover:bg-white/[0.08] transition-colors"
                   aria-label="Menu akun"
                 >
-                  <User weight="bold" className="w-4 h-4" />
-                  <span className="hidden sm:inline">Akun</span>
-                  <CaretDown weight="bold" className="w-3 h-3" />
+                  <span className="w-7 h-7 rounded-full bg-[#e11d48] text-white text-xs font-bold flex items-center justify-center uppercase shrink-0">
+                    {(user?.display_name || user?.username || 'A').trim().charAt(0)}
+                  </span>
+                  <span className="hidden sm:inline max-w-[120px] truncate text-sm font-medium text-white">
+                    {user?.display_name || user?.username || 'Akun'}
+                  </span>
+                  <CaretDown weight="bold" className="w-3 h-3 text-zinc-400" />
                 </button>
                 {isUserMenuOpen && (
-                  <div className="absolute right-0 top-full mt-1 w-48 bg-zinc-900 border border-white/[0.1] rounded-lg overflow-hidden shadow-2xl z-50">
+                  <div className="absolute right-0 top-full mt-2 w-52 bg-[#14181c] border border-white/[0.08] rounded-lg overflow-hidden shadow-2xl z-50">
                     <Link
                       href={profileHref}
                       onClick={() => setIsUserMenuOpen(false)}
-                      className="flex items-center gap-2.5 px-4 py-3 text-sm text-slate-300 hover:bg-white/[0.06] hover:text-white transition-colors"
+                      className="flex items-center gap-2.5 px-4 py-3 text-sm text-zinc-200 hover:bg-white/[0.06] hover:text-white transition-colors"
                     >
-                      <UserCircle weight="bold" className="w-4 h-4" />
+                      <UserCircle weight="bold" className="w-4 h-4 text-zinc-400" />
                       Profil Saya
                     </Link>
                     <Link
                       href="/lists?tab=mine"
                       onClick={() => setIsUserMenuOpen(false)}
-                      className="flex items-center gap-2.5 px-4 py-3 text-sm text-slate-300 hover:bg-white/[0.06] hover:text-white transition-colors"
+                      className="flex items-center gap-2.5 px-4 py-3 text-sm text-zinc-200 hover:bg-white/[0.06] hover:text-white transition-colors"
                     >
-                      <ListBullets weight="bold" className="w-4 h-4" />
+                      <ListBullets weight="bold" className="w-4 h-4 text-zinc-400" />
                       List Saya
                     </Link>
                     <Link
                       href="/watchlist"
                       onClick={() => setIsUserMenuOpen(false)}
-                      className="flex items-center gap-2.5 px-4 py-3 text-sm text-slate-300 hover:bg-white/[0.06] hover:text-white transition-colors"
+                      className="flex items-center gap-2.5 px-4 py-3 text-sm text-zinc-200 hover:bg-white/[0.06] hover:text-white transition-colors"
                     >
-                      <BookmarkSimple weight="bold" className="w-4 h-4" />
+                      <BookmarkSimple weight="bold" className="w-4 h-4 text-zinc-400" />
                       Daftar Tonton
                     </Link>
                     <hr className="border-white/[0.08]" />
                     <button
                       onClick={handleLogout}
-                      className="w-full flex items-center gap-2.5 px-4 py-3 text-sm text-slate-300 hover:bg-white/[0.06] hover:text-white transition-colors text-left"
+                      className="w-full flex items-center gap-2.5 px-4 py-3 text-sm text-zinc-300 hover:bg-white/[0.06] hover:text-white transition-colors text-left"
                     >
-                      <SignOut weight="bold" className="w-4 h-4" />
+                      <SignOut weight="bold" className="w-4 h-4 text-zinc-400" />
                       Keluar
                     </button>
                   </div>
@@ -444,10 +452,10 @@ export default function Navbar() {
             ) : (
               <Link
                 href="/login"
-                className="flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-slate-300 hover:text-white transition-colors duration-150"
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-medium text-zinc-200 hover:text-white hover:bg-white/[0.08] transition-colors"
               >
                 <User weight="bold" className="w-4 h-4" />
-                <span className="hidden sm:inline">Akun</span>
+                <span className="hidden sm:inline">Masuk</span>
               </Link>
             )}
 
