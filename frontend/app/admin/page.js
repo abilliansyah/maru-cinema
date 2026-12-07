@@ -18,6 +18,8 @@ import {
 } from '@phosphor-icons/react';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
+import CatalogSyncPanel from '@/components/admin/CatalogSyncPanel';
+import IDLIXImportPanel from '@/components/admin/IDLIXImportPanel';
 import { admin, APIError } from '@/lib/api';
 
 const ADMIN_KEY_STORAGE = 'maru_admin_key';
@@ -190,6 +192,7 @@ export default function AdminPage() {
   const [savingCookies, setSavingCookies] = useState(false);
 
   const [feedback, setFeedback] = useState(null);
+  const [syncRefreshTick, setSyncRefreshTick] = useState(0);
 
   const applyMirrorData = useCallback((data) => {
     if (!data) return;
@@ -665,6 +668,15 @@ export default function AdminPage() {
               </div>
             </form>
           </section>
+
+          {/* Catalog Auto-Sync & Backfill Panel */}
+          <CatalogSyncPanel adminKey={adminKey} refreshTrigger={syncRefreshTick} />
+
+          {/* IDLIX Live Search & On-Demand Import Panel */}
+          <IDLIXImportPanel
+            adminKey={adminKey}
+            onImported={() => setSyncRefreshTick((n) => n + 1)}
+          />
         </div>
       </main>
       <Footer />

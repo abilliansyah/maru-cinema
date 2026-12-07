@@ -372,6 +372,34 @@ export const admin = {
       headers: { 'X-Admin-Key': adminKey },
     });
   },
+
+  async getSyncStatus(adminKey) {
+    return fetchAPI('/admin/sync/status', {
+      headers: { 'X-Admin-Key': adminKey },
+    });
+  },
+
+  async runSync(adminKey, payload = {}) {
+    return fetchAPI('/admin/sync/run', {
+      method: 'POST',
+      headers: { 'X-Admin-Key': adminKey },
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async searchIDLIX(adminKey, query) {
+    return fetchAPI(`/admin/idlix/search?q=${encodeURIComponent(query)}`, {
+      headers: { 'X-Admin-Key': adminKey },
+    });
+  },
+
+  async importIDLIX(adminKey, payload) {
+    return fetchAPI('/admin/idlix/import', {
+      method: 'POST',
+      headers: { 'X-Admin-Key': adminKey },
+      body: JSON.stringify(payload),
+    });
+  },
 };
 
 /**

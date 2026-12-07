@@ -114,4 +114,44 @@ describe('admin API', () => {
     assert.equal(calls[0].options.method, 'DELETE');
     assert.equal(calls[0].options.headers['X-Admin-Key'], 'secret-key-123');
   });
+
+  it('getSyncStatus sends GET /admin/sync/status with X-Admin-Key', async () => {
+    await admin.getSyncStatus('secret-key-123');
+
+    assert.equal(calls.length, 1);
+    assert.ok(calls[0].url.endsWith('/admin/sync/status'));
+    assert.equal(calls[0].options.method ?? 'GET', 'GET');
+    assert.equal(calls[0].options.headers['X-Admin-Key'], 'secret-key-123');
+  });
+
+  it('runSync sends POST /admin/sync/run with X-Admin-Key and JSON payload', async () => {
+    const payload = { target: 'all', mode: 'incremental', start_page: 1, pages: 5 };
+    await admin.runSync('secret-key-123', payload);
+
+    assert.equal(calls.length, 1);
+    assert.ok(calls[0].url.endsWith('/admin/sync/run'));
+    assert.equal(calls[0].options.method, 'POST');
+    assert.equal(calls[0].options.headers['X-Admin-Key'], 'secret-key-123');
+    assert.deepEqual(JSON.parse(calls[0].options.body), payload);
+  });
+
+  it('searchIDLIX sends GET /admin/idlix/search?q=... with encoded query and X-Admin-Key', async () => {
+    await admin.searchIDLIX('secret-key-123', 'dune part 2 & more');
+
+    assert.equal(calls.length, 1);
+    assert.ok(calls[0].url.endsWith('/admin/idlix/search?q=dune%20part%202%20%26%20more'));
+    assert.equal(calls[0].options.method ?? 'GET', 'GET');
+    assert.equal(calls[0].options.headers['X-Admin-Key'], 'secret-key-123');
+  });
+
+  it('importIDLIX sends POST /admin/idlix/import with X-Admin-Key and JSON payload', async () => {
+    const payload = { media_type: 'film', slug: 'dune-part-two-2024' };
+    await admin.importIDLIX('secret-key-123', payload);
+
+    assert.equal(calls.length, 1);
+    assert.ok(calls[0].url.endsWith('/admin/idlix/import'));
+    assert.equal(calls[0].options.method, 'POST');
+    assert.equal(calls[0].options.headers['X-Admin-Key'], 'secret-key-123');
+    assert.deepEqual(JSON.parse(calls[0].options.body), payload);
+  });
 });
