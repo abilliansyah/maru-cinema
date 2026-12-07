@@ -2,8 +2,8 @@
 
 import { useState, useEffect, useRef } from 'react';
 import {
-  MagnifyingGlass, List, X, FilmSlate,
-  User, SignOut, BookmarkSimple, Television, CaretDown,
+  MagnifyingGlass, List, ListBullets, X, FilmSlate,
+  User, UserCircle, SignOut, BookmarkSimple, Television, CaretDown,
   Star, ArrowRight,
 } from '@phosphor-icons/react';
 import Link from 'next/link';
@@ -34,12 +34,14 @@ const NAV_LINKS = [
   { href: '/',       label: 'Beranda',   icon: null           },
   { href: '/films',  label: 'Film',      icon: FilmSlate      },
   { href: '/series', label: 'Serial TV', icon: Television     },
+  { href: '/lists',  label: 'List',      icon: ListBullets    },
 ];
 
 export default function Navbar() {
   const router   = useRouter();
   const pathname = usePathname();
-  const { isAuthenticated, logout } = useAuth();
+  const { user, isAuthenticated, logout } = useAuth();
+  const profileHref = user?.username ? `/u/${user.username}` : '/watchlist';
 
   const [isSearchOpen,   setIsSearchOpen]   = useState(false);
   const [isMobileOpen,   setIsMobileOpen]   = useState(false);
@@ -407,7 +409,23 @@ export default function Navbar() {
                   <CaretDown weight="bold" className="w-3 h-3" />
                 </button>
                 {isUserMenuOpen && (
-                  <div className="absolute right-0 top-full mt-1 w-44 bg-zinc-900 border border-white/[0.1] rounded-lg overflow-hidden shadow-2xl z-50">
+                  <div className="absolute right-0 top-full mt-1 w-48 bg-zinc-900 border border-white/[0.1] rounded-lg overflow-hidden shadow-2xl z-50">
+                    <Link
+                      href={profileHref}
+                      onClick={() => setIsUserMenuOpen(false)}
+                      className="flex items-center gap-2.5 px-4 py-3 text-sm text-slate-300 hover:bg-white/[0.06] hover:text-white transition-colors"
+                    >
+                      <UserCircle weight="bold" className="w-4 h-4" />
+                      Profil Saya
+                    </Link>
+                    <Link
+                      href="/lists?tab=mine"
+                      onClick={() => setIsUserMenuOpen(false)}
+                      className="flex items-center gap-2.5 px-4 py-3 text-sm text-slate-300 hover:bg-white/[0.06] hover:text-white transition-colors"
+                    >
+                      <ListBullets weight="bold" className="w-4 h-4" />
+                      List Saya
+                    </Link>
                     <Link
                       href="/watchlist"
                       onClick={() => setIsUserMenuOpen(false)}
@@ -466,6 +484,42 @@ export default function Navbar() {
                 </Link>
               );
             })}
+
+            {isAuthenticated && (
+              <div className="pt-2 mt-2 border-t border-white/[0.08] space-y-1">
+                <Link
+                  href={profileHref}
+                  onClick={() => setIsMobileOpen(false)}
+                  className="flex items-center gap-2 px-3 py-2.5 rounded text-sm font-medium text-slate-300 hover:text-white hover:bg-white/[0.05] transition-colors"
+                >
+                  <UserCircle weight="bold" className="w-4 h-4" />
+                  Profil Saya
+                </Link>
+                <Link
+                  href="/lists?tab=mine"
+                  onClick={() => setIsMobileOpen(false)}
+                  className="flex items-center gap-2 px-3 py-2.5 rounded text-sm font-medium text-slate-300 hover:text-white hover:bg-white/[0.05] transition-colors"
+                >
+                  <ListBullets weight="bold" className="w-4 h-4" />
+                  List Saya
+                </Link>
+                <Link
+                  href="/watchlist"
+                  onClick={() => setIsMobileOpen(false)}
+                  className="flex items-center gap-2 px-3 py-2.5 rounded text-sm font-medium text-slate-300 hover:text-white hover:bg-white/[0.05] transition-colors"
+                >
+                  <BookmarkSimple weight="bold" className="w-4 h-4" />
+                  Daftar Tonton
+                </Link>
+                <button
+                  onClick={() => { setIsMobileOpen(false); handleLogout(); }}
+                  className="w-full flex items-center gap-2 px-3 py-2.5 rounded text-sm font-medium text-slate-300 hover:text-white hover:bg-white/[0.05] transition-colors text-left"
+                >
+                  <SignOut weight="bold" className="w-4 h-4" />
+                  Keluar
+                </button>
+              </div>
+            )}
           </div>
         )}
       </nav>
