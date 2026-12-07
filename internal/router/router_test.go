@@ -151,6 +151,12 @@ func TestRouter_CORSAllowsAdminKeyHeader(t *testing.T) {
 	if !strings.Contains(allowHeaders, "X-Admin-Key") {
 		t.Errorf("Access-Control-Allow-Headers = %q, want it to contain X-Admin-Key", allowHeaders)
 	}
+	allowMethods := rec.Header().Get("Access-Control-Allow-Methods")
+	for _, m := range []string{"PUT", "PATCH"} {
+		if !strings.Contains(allowMethods, m) {
+			t.Errorf("Access-Control-Allow-Methods = %q, want it to contain %s", allowMethods, m)
+		}
+	}
 }
 
 type mockProfileRepo struct {
