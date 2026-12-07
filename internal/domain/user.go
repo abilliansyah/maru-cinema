@@ -21,6 +21,8 @@ var ErrInvalidCredentials = errors.New("invalid credentials")
 type User struct {
 	ID           int64
 	Email        string
+	Username     string
+	Bio          string
 	PasswordHash string // Never leaves the persistence boundary; never logged.
 	DisplayName  string
 	CreatedAt    time.Time

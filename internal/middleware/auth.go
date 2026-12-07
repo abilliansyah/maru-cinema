@@ -38,6 +38,24 @@ func RequireAuth(verifier TokenVerifier) func(http.Handler) http.Handler {
 	}
 }
 
+// OptionalAuth extracts and verifies a Bearer token or auth_token cookie when present,
+// injecting the user ID into the request context. Missing or invalid tokens are ignored
+// and the request proceeds anonymously (never returns 401).
+func OptionalAuth(verifier TokenVerifier) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if token, ok := extractToken(r); ok {
+				if userID, err := verifier.Verify(token); err == nil {
+					ctx := context.WithValue(r.Context(), userIDKey, userID)
+					next.ServeHTTP(w, r.WithContext(ctx))
+					return
+				}
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
 // UserID returns the authenticated user's ID from the request context.
 func UserID(ctx context.Context) (int64, bool) {
 	userID, ok := ctx.Value(userIDKey).(int64)
