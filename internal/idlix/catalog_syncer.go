@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,6 +21,11 @@ import (
 
 // ErrSyncAlreadyRunning is returned when a sync is requested while another sync is in progress.
 var ErrSyncAlreadyRunning = errors.New("catalog sync already running")
+
+// ErrInvalidImportInput is returned when search or import parameters fail validation.
+var ErrInvalidImportInput = errors.New("invalid import input")
+
+var validIDLIXSlugRe = regexp.MustCompile(`^[a-zA-Z0-9-]+$`)
 
 const (
 	defaultInitialSyncDelay = 2 * time.Minute
@@ -60,6 +67,26 @@ type SyncStatus struct {
 	NextAutoSyncAt *time.Time    `json:"next_auto_sync_at,omitempty"`
 	LastResult     *SyncResult   `json:"last_result,omitempty"`
 	CatalogCounts  CatalogCounts `json:"catalog_counts"`
+}
+
+// IDLIXSearchResult represents a single item returned from live IDLIX search.
+type IDLIXSearchResult struct {
+	MediaType   string  `json:"media_type"`
+	Slug        string  `json:"slug"`
+	Title       string  `json:"title"`
+	ReleaseYear int     `json:"release_year"`
+	PosterURL   string  `json:"poster_url"`
+	Rating      float64 `json:"rating"`
+	Overview    string  `json:"overview"`
+	AlreadyInDB bool    `json:"already_in_db"`
+}
+
+// ImportResult summarizes a single on-demand movie or series import.
+type ImportResult struct {
+	MediaType string `json:"media_type"`
+	Slug      string `json:"slug"`
+	Title     string `json:"title"`
+	PosterURL string `json:"poster_url"`
 }
 
 // CatalogSyncer synchronizes movies and TV series from the active IDLIX mirror into MySQL.
@@ -267,6 +294,280 @@ func (s *CatalogSyncer) GetStatus(ctx context.Context) SyncStatus {
 	}
 
 	return st
+}
+
+// ParseIDLIXURL extracts mediaType ("film" or "series") and slug from an HTTP(S) IDLIX URL.
+func ParseIDLIXURL(raw string) (mediaType, slug string, ok bool) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", "", false
+	}
+
+	u, err := url.Parse(trimmed)
+	if err != nil {
+		return "", "", false
+	}
+	if (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return "", "", false
+	}
+	if !strings.HasPrefix(u.Path, "/") {
+		return "", "", false
+	}
+
+	cleanPath := strings.TrimSuffix(strings.TrimPrefix(u.Path, "/"), "/")
+	parts := strings.Split(cleanPath, "/")
+	if len(parts) != 2 {
+		return "", "", false
+	}
+
+	switch parts[0] {
+	case "movie":
+		mediaType = "film"
+	case "series":
+		mediaType = "series"
+	default:
+		return "", "", false
+	}
+
+	slug = parts[1]
+	if !validIDLIXSlugRe.MatchString(slug) {
+		return "", "", false
+	}
+	return mediaType, slug, true
+}
+
+type flexFloat64 float64
+
+func (f *flexFloat64) UnmarshalJSON(data []byte) error {
+	trimmed := strings.TrimSpace(string(data))
+	if trimmed == "" || trimmed == "null" {
+		*f = 0
+		return nil
+	}
+	if len(trimmed) >= 2 && trimmed[0] == '"' && trimmed[len(trimmed)-1] == '"' {
+		var s string
+		if err := json.Unmarshal(data, &s); err != nil {
+			return err
+		}
+		*f = flexFloat64(parseFloatRating(s))
+		return nil
+	}
+	var v float64
+	if err := json.Unmarshal(data, &v); err != nil {
+		return err
+	}
+	*f = flexFloat64(v)
+	return nil
+}
+
+type syncSearchItem struct {
+	ContentType  string      `json:"contentType"`
+	Title        string      `json:"title"`
+	Slug         string      `json:"slug"`
+	Overview     string      `json:"overview"`
+	PosterPath   string      `json:"posterPath"`
+	ReleaseDate  string      `json:"releaseDate"`
+	FirstAirDate string      `json:"firstAirDate"`
+	VoteAverage  flexFloat64 `json:"voteAverage"`
+}
+
+type syncSearchResponse struct {
+	Results []syncSearchItem `json:"results"`
+}
+
+// SearchIDLIX queries the active IDLIX mirror search API and flags items already present in MySQL.
+func (s *CatalogSyncer) SearchIDLIX(ctx context.Context, query string) ([]IDLIXSearchResult, error) {
+	q := strings.TrimSpace(query)
+	if q == "" {
+		return nil, ErrInvalidImportInput
+	}
+
+	baseURL := s.activeMirror()
+	if baseURL == "" {
+		return nil, errors.New("no active IDLIX mirror configured")
+	}
+
+	searchURL := fmt.Sprintf("%s/api/search?q=%s", baseURL, url.QueryEscape(q))
+	var resp syncSearchResponse
+	if err := s.getJSON(ctx, baseURL, searchURL, &resp); err != nil {
+		return nil, fmt.Errorf("searching IDLIX for %q: %w", q, err)
+	}
+
+	results := make([]IDLIXSearchResult, 0, len(resp.Results))
+	var filmSlugs []string
+	var seriesSlugs []string
+	seenFilm := make(map[string]bool)
+	seenSeries := make(map[string]bool)
+
+	for _, item := range resp.Results {
+		slug := strings.TrimSpace(item.Slug)
+		if slug == "" {
+			continue
+		}
+
+		var mediaType string
+		switch strings.ToLower(strings.TrimSpace(item.ContentType)) {
+		case "movie":
+			mediaType = "film"
+		case "tv_series", "series":
+			mediaType = "series"
+		default:
+			continue
+		}
+
+		dateStr := item.ReleaseDate
+		if dateStr == "" {
+			dateStr = item.FirstAirDate
+		}
+
+		results = append(results, IDLIXSearchResult{
+			MediaType:   mediaType,
+			Slug:        slug,
+			Title:       strings.TrimSpace(item.Title),
+			ReleaseYear: ingest.ParseYear(dateStr),
+			PosterURL:   ingest.FormatImagePath(item.PosterPath),
+			Rating:      float64(item.VoteAverage),
+			Overview:    strings.TrimSpace(item.Overview),
+		})
+
+		if mediaType == "film" {
+			if !seenFilm[slug] {
+				seenFilm[slug] = true
+				filmSlugs = append(filmSlugs, slug)
+			}
+		} else {
+			if !seenSeries[slug] {
+				seenSeries[slug] = true
+				seriesSlugs = append(seriesSlugs, slug)
+			}
+		}
+	}
+
+	var existingFilms map[string]bool
+	if len(filmSlugs) > 0 {
+		var err error
+		existingFilms, err = s.fetchExistingSlugs(ctx, "films", filmSlugs)
+		if err != nil {
+			return nil, fmt.Errorf("checking existing film slugs: %w", err)
+		}
+	}
+
+	var existingSeries map[string]bool
+	if len(seriesSlugs) > 0 {
+		var err error
+		existingSeries, err = s.fetchExistingSlugs(ctx, "series", seriesSlugs)
+		if err != nil {
+			return nil, fmt.Errorf("checking existing series slugs: %w", err)
+		}
+	}
+
+	for i := range results {
+		if results[i].MediaType == "film" {
+			results[i].AlreadyInDB = existingFilms[results[i].Slug]
+		} else {
+			results[i].AlreadyInDB = existingSeries[results[i].Slug]
+		}
+	}
+
+	return results, nil
+}
+
+// ImportItem fetches full metadata for a single movie or series (by IDLIX URL or explicit mediaType+slug)
+// from the active mirror and upserts it into MySQL.
+func (s *CatalogSyncer) ImportItem(ctx context.Context, mediaType, slugOrURL string) (ImportResult, error) {
+	input := strings.TrimSpace(slugOrURL)
+	if input == "" {
+		return ImportResult{}, ErrInvalidImportInput
+	}
+
+	var resolvedType, slug string
+	lowerInput := strings.ToLower(input)
+	if strings.HasPrefix(lowerInput, "http://") || strings.HasPrefix(lowerInput, "https://") {
+		var ok bool
+		resolvedType, slug, ok = ParseIDLIXURL(input)
+		if !ok {
+			return ImportResult{}, ErrInvalidImportInput
+		}
+	} else {
+		resolvedType = strings.ToLower(strings.TrimSpace(mediaType))
+		if resolvedType != "film" && resolvedType != "series" {
+			return ImportResult{}, ErrInvalidImportInput
+		}
+		if !validIDLIXSlugRe.MatchString(input) {
+			return ImportResult{}, ErrInvalidImportInput
+		}
+		slug = input
+	}
+
+	baseURL := s.activeMirror()
+	if baseURL == "" {
+		return ImportResult{}, errors.New("no active IDLIX mirror configured")
+	}
+
+	switch resolvedType {
+	case "film":
+		return s.importMovie(ctx, baseURL, slug)
+	case "series":
+		return s.importSeries(ctx, baseURL, slug)
+	default:
+		return ImportResult{}, ErrInvalidImportInput
+	}
+}
+
+func (s *CatalogSyncer) importMovie(ctx context.Context, baseURL, slug string) (ImportResult, error) {
+	detailURL := fmt.Sprintf("%s/api/movies/%s", baseURL, slug)
+	var detail syncMovieDetail
+	if err := s.getJSON(ctx, baseURL, detailURL, &detail); err != nil {
+		return ImportResult{}, fmt.Errorf("fetching movie %q: %w", slug, err)
+	}
+	if strings.TrimSpace(detail.Title) == "" {
+		return ImportResult{}, fmt.Errorf("movie %q returned empty title", slug)
+	}
+
+	film, genres := buildFilmFromDetail(baseURL, slug, detail, nil)
+	if err := s.upsertFilm(ctx, film, genres); err != nil {
+		return ImportResult{}, err
+	}
+
+	return ImportResult{
+		MediaType: "film",
+		Slug:      film.Slug,
+		Title:     film.Title,
+		PosterURL: film.PosterURL,
+	}, nil
+}
+
+func (s *CatalogSyncer) importSeries(ctx context.Context, baseURL, slug string) (ImportResult, error) {
+	detailURL := fmt.Sprintf("%s/api/series/%s", baseURL, slug)
+	var detail syncSeriesDetail
+	if err := s.getJSON(ctx, baseURL, detailURL, &detail); err != nil {
+		return ImportResult{}, fmt.Errorf("fetching series %q: %w", slug, err)
+	}
+	if strings.TrimSpace(detail.Title) == "" {
+		return ImportResult{}, fmt.Errorf("series %q returned empty title", slug)
+	}
+
+	ser, seasons, genres := s.buildSeriesFromDetail(ctx, baseURL, slug, detail, nil)
+	seriesID, err := s.upsertSeries(ctx, ser, genres)
+	if err != nil {
+		return ImportResult{}, err
+	}
+
+	for _, sn := range seasons {
+		snID, err := s.upsertSeason(ctx, seriesID, sn)
+		if err == nil && snID > 0 {
+			for _, ep := range sn.Episodes {
+				_ = s.upsertEpisode(ctx, seriesID, snID, ep)
+			}
+		}
+	}
+
+	return ImportResult{
+		MediaType: "series",
+		Slug:      ser.Slug,
+		Title:     ser.Title,
+		PosterURL: ser.PosterPath,
+	}, nil
 }
 
 func normalizeSyncOptions(opts SyncOptions) (SyncOptions, error) {
@@ -491,41 +792,7 @@ func (s *CatalogSyncer) fetchMovieDetailWithFallback(ctx context.Context, baseUR
 
 	var detail syncMovieDetail
 	if err := s.getJSON(ctx, baseURL, detailURL, &detail); err == nil && strings.TrimSpace(detail.Title) != "" {
-		poster := ingest.FormatImagePath(detail.PosterPath)
-		if poster == "" {
-			poster = ingest.FormatImagePath(item.PosterPath)
-		}
-		releaseDate := detail.ReleaseDate
-		if releaseDate == "" {
-			releaseDate = item.ReleaseDate
-		}
-		runtime := detail.Runtime
-		if runtime <= 0 {
-			runtime = item.Runtime
-		}
-		if runtime <= 0 {
-			runtime = 120
-		}
-
-		var genres []string
-		for _, g := range detail.Genres {
-			if name := strings.TrimSpace(g.Name); name != "" {
-				genres = append(genres, name)
-			}
-		}
-
-		return domain.Film{
-			Title:       strings.TrimSpace(detail.Title),
-			Slug:        slug,
-			Synopsis:    strings.TrimSpace(detail.Overview),
-			PosterURL:   poster,
-			TrailerURL:  normalizeYouTubeEmbed(detail.TrailerURL),
-			StreamURL:   fmt.Sprintf("%s/movie/%s", baseURL, slug),
-			ReleaseYear: ingest.ParseYear(releaseDate),
-			RuntimeMin:  runtime,
-			Licensed:    true,
-			PublishedAt: time.Now(),
-		}, genres
+		return buildFilmFromDetail(baseURL, slug, detail, &item)
 	}
 
 	runtime := item.Runtime
@@ -544,6 +811,44 @@ func (s *CatalogSyncer) fetchMovieDetailWithFallback(ctx context.Context, baseUR
 		Licensed:    true,
 		PublishedAt: time.Now(),
 	}, nil
+}
+
+func buildFilmFromDetail(baseURL, slug string, detail syncMovieDetail, fallback *syncMovieBrowseItem) (domain.Film, []string) {
+	poster := ingest.FormatImagePath(detail.PosterPath)
+	if poster == "" && fallback != nil {
+		poster = ingest.FormatImagePath(fallback.PosterPath)
+	}
+	releaseDate := detail.ReleaseDate
+	if releaseDate == "" && fallback != nil {
+		releaseDate = fallback.ReleaseDate
+	}
+	runtime := detail.Runtime
+	if runtime <= 0 && fallback != nil {
+		runtime = fallback.Runtime
+	}
+	if runtime <= 0 {
+		runtime = 120
+	}
+
+	var genres []string
+	for _, g := range detail.Genres {
+		if name := strings.TrimSpace(g.Name); name != "" {
+			genres = append(genres, name)
+		}
+	}
+
+	return domain.Film{
+		Title:       strings.TrimSpace(detail.Title),
+		Slug:        slug,
+		Synopsis:    strings.TrimSpace(detail.Overview),
+		PosterURL:   poster,
+		TrailerURL:  normalizeYouTubeEmbed(detail.TrailerURL),
+		StreamURL:   fmt.Sprintf("%s/movie/%s", baseURL, slug),
+		ReleaseYear: ingest.ParseYear(releaseDate),
+		RuntimeMin:  runtime,
+		Licensed:    true,
+		PublishedAt: time.Now(),
+	}, genres
 }
 
 type syncSeriesBrowseItem struct {
@@ -705,84 +1010,7 @@ func (s *CatalogSyncer) fetchSeriesDetailWithFallback(ctx context.Context, baseU
 
 	var detail syncSeriesDetail
 	if err := s.getJSON(ctx, baseURL, detailURL, &detail); err == nil && strings.TrimSpace(detail.Title) != "" {
-		firstAirDate := detail.FirstAirDate
-		if firstAirDate == "" {
-			firstAirDate = item.FirstAirDate
-		}
-		poster := ingest.FormatImagePath(detail.PosterPath)
-		if poster == "" {
-			poster = ingest.FormatImagePath(item.PosterPath)
-		}
-		backdrop := ingest.FormatImagePath(detail.BackdropPath)
-		if backdrop == "" {
-			backdrop = ingest.FormatImagePath(item.BackdropPath)
-		}
-		voteAvg := detail.VoteAverage
-		if voteAvg == "" {
-			voteAvg = item.VoteAverage
-		}
-		numSeasons := detail.NumberOfSeasons
-		if numSeasons <= 0 {
-			numSeasons = item.NumberOfSeasons
-		}
-		numEpisodes := detail.NumberOfEpisodes
-		if numEpisodes <= 0 {
-			numEpisodes = item.NumberOfEpisodes
-		}
-		idlixID := detail.ID
-		if idlixID == "" {
-			idlixID = item.ID
-		}
-
-		ser := domain.Series{
-			IDLIXID:          idlixID,
-			Slug:             slug,
-			Title:            strings.TrimSpace(detail.Title),
-			OriginalTitle:    strings.TrimSpace(detail.OriginalTitle),
-			Overview:         strings.TrimSpace(detail.Overview),
-			PosterPath:       poster,
-			BackdropPath:     backdrop,
-			FirstAirDate:     firstAirDate,
-			FirstAirYear:     ingest.ParseYear(firstAirDate),
-			NumberOfSeasons:  numSeasons,
-			NumberOfEpisodes: numEpisodes,
-			VoteAverage:      parseFloatRating(voteAvg),
-			TrailerURL:       normalizeYouTubeEmbed(detail.TrailerURL),
-			StreamURL:        fmt.Sprintf("%s/series/%s", baseURL, slug),
-			Licensed:         true,
-			PublishedAt:      time.Now(),
-		}
-
-		var genreNames []string
-		for _, g := range detail.Genres {
-			if name := strings.TrimSpace(g.Name); name != "" {
-				genreNames = append(genreNames, name)
-			}
-		}
-		if len(genreNames) == 0 {
-			for _, g := range item.Genres {
-				if name := strings.TrimSpace(g.Name); name != "" {
-					genreNames = append(genreNames, name)
-				}
-			}
-		}
-
-		seasons := make([]domain.Season, 0, len(detail.Seasons))
-		for _, rawSn := range detail.Seasons {
-			sn := domain.Season{
-				IDLIXSeasonID: rawSn.ID,
-				SeasonNumber:  rawSn.SeasonNumber,
-				Name:          rawSn.Name,
-				Overview:      rawSn.Overview,
-				PosterPath:    ingest.FormatImagePath(rawSn.PosterPath),
-				AirDate:       rawSn.AirDate,
-				EpisodeCount:  rawSn.EpisodeCount,
-			}
-			sn.Episodes = s.fetchSeasonEpisodes(ctx, baseURL, slug, rawSn.SeasonNumber)
-			seasons = append(seasons, sn)
-		}
-
-		return ser, seasons, genreNames
+		return s.buildSeriesFromDetail(ctx, baseURL, slug, detail, &item)
 	}
 
 	var genreNames []string
@@ -809,6 +1037,87 @@ func (s *CatalogSyncer) fetchSeriesDetailWithFallback(ctx context.Context, baseU
 	}
 
 	return ser, nil, genreNames
+}
+
+func (s *CatalogSyncer) buildSeriesFromDetail(ctx context.Context, baseURL, slug string, detail syncSeriesDetail, fallback *syncSeriesBrowseItem) (domain.Series, []domain.Season, []string) {
+	firstAirDate := detail.FirstAirDate
+	if firstAirDate == "" && fallback != nil {
+		firstAirDate = fallback.FirstAirDate
+	}
+	poster := ingest.FormatImagePath(detail.PosterPath)
+	if poster == "" && fallback != nil {
+		poster = ingest.FormatImagePath(fallback.PosterPath)
+	}
+	backdrop := ingest.FormatImagePath(detail.BackdropPath)
+	if backdrop == "" && fallback != nil {
+		backdrop = ingest.FormatImagePath(fallback.BackdropPath)
+	}
+	voteAvg := detail.VoteAverage
+	if voteAvg == "" && fallback != nil {
+		voteAvg = fallback.VoteAverage
+	}
+	numSeasons := detail.NumberOfSeasons
+	if numSeasons <= 0 && fallback != nil {
+		numSeasons = fallback.NumberOfSeasons
+	}
+	numEpisodes := detail.NumberOfEpisodes
+	if numEpisodes <= 0 && fallback != nil {
+		numEpisodes = fallback.NumberOfEpisodes
+	}
+	idlixID := detail.ID
+	if idlixID == "" && fallback != nil {
+		idlixID = fallback.ID
+	}
+
+	ser := domain.Series{
+		IDLIXID:          idlixID,
+		Slug:             slug,
+		Title:            strings.TrimSpace(detail.Title),
+		OriginalTitle:    strings.TrimSpace(detail.OriginalTitle),
+		Overview:         strings.TrimSpace(detail.Overview),
+		PosterPath:       poster,
+		BackdropPath:     backdrop,
+		FirstAirDate:     firstAirDate,
+		FirstAirYear:     ingest.ParseYear(firstAirDate),
+		NumberOfSeasons:  numSeasons,
+		NumberOfEpisodes: numEpisodes,
+		VoteAverage:      parseFloatRating(voteAvg),
+		TrailerURL:       normalizeYouTubeEmbed(detail.TrailerURL),
+		StreamURL:        fmt.Sprintf("%s/series/%s", baseURL, slug),
+		Licensed:         true,
+		PublishedAt:      time.Now(),
+	}
+
+	var genreNames []string
+	for _, g := range detail.Genres {
+		if name := strings.TrimSpace(g.Name); name != "" {
+			genreNames = append(genreNames, name)
+		}
+	}
+	if len(genreNames) == 0 && fallback != nil {
+		for _, g := range fallback.Genres {
+			if name := strings.TrimSpace(g.Name); name != "" {
+				genreNames = append(genreNames, name)
+			}
+		}
+	}
+
+	seasons := make([]domain.Season, 0, len(detail.Seasons))
+	for _, rawSn := range detail.Seasons {
+		sn := domain.Season{
+			IDLIXSeasonID: rawSn.ID,
+			SeasonNumber:  rawSn.SeasonNumber,
+			Name:          rawSn.Name,
+			Overview:      rawSn.Overview,
+			PosterPath:    ingest.FormatImagePath(rawSn.PosterPath),
+			AirDate:       rawSn.AirDate,
+			EpisodeCount:  rawSn.EpisodeCount,
+		}
+		sn.Episodes = s.fetchSeasonEpisodes(ctx, baseURL, slug, rawSn.SeasonNumber)
+		seasons = append(seasons, sn)
+	}
+
+	return ser, seasons, genreNames
 }
 
 func (s *CatalogSyncer) fetchSeasonEpisodes(ctx context.Context, baseURL, seriesSlug string, seasonNum int) []domain.Episode {
