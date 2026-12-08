@@ -7,12 +7,13 @@ This document is the primary context file for AI coding agents working on **MARU
 ## 1. Project Overview
 
 **MARU Cinema** is a full-stack **hybrid streaming + Letterboxd-style film community platform** built with:
-- **Backend**: Go (`chi/v5`, `database/sql` + MySQL 8, `slog`, JWT Bearer/cookie auth, bcrypt) serving port `8080`.
+- **Backend**: Go (`chi/v5`, `database/sql` + MySQL 8, `slog`, opaque `maru_session` HttpOnly cookie auth, bcrypt, `net/smtp`) serving port `8080`.
 - **Frontend**: Next.js 14 App Router (`frontend/`, React, Tailwind CSS, `@phosphor-icons/react`, `hls.js`) serving port `3000`.
-- **Database**: MySQL 8 (`InnoDB`, `utf8mb4_unicode_ci`) with migrations `000001` through `0013` in `migrations/`.
+- **Database**: MySQL 8 (`InnoDB`, `utf8mb4_unicode_ci`) with migrations `000001` through `0014` in `migrations/`.
 - **External Integrations**:
   - **IDLIX dynamic mirrors** (`internal/idlix/`): auto-discovery & persistence (`MirrorManager`), HLS/subtitle stream resolution (`Resolver` with MySQL-persisted session cookies), periodic incremental auto-sync & on-demand search/import (`CatalogSyncer`), and series season/episode fetching (`SeriesFetcher`).
   - **TMDB API** (`frontend/lib/tmdb.js`, `frontend/app/api/featured/route.js`, `frontend/app/api/tmdb/route.js`): key rotation manager, HD `/original` backdrops, official PNG title logos, taglines, ratings, and YouTube trailer auto-lookup.
+  - **Transactional Email / Mailpit** (`internal/mail/`): SMTP delivery for email verification, password reset, email change confirmation, and security change notices (defaults to local Mailpit on `localhost:1025`).
 
 ---
 
@@ -25,20 +26,22 @@ cmd/
   migrate/                  # Migration runner
   seed/                     # Initial seed utility
 internal/
-  config/config.go          # Env loader (.env): ADDR, MYSQL_DSN, JWT_SECRET, ADMIN_KEY, ALLOWED_ORIGINS, SYNC_INTERVAL_HOURS
+  config/config.go          # Env loader (.env): ADDR, MYSQL_DSN, ADMIN_KEY, ALLOWED_ORIGINS, SYNC_INTERVAL_HOURS, SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, MAIL_FROM, APP_BASE_URL, COOKIE_SECURE
   domain/                   # Pure business entities, validation helpers, sentinel errors (film, series, user, watchlist, history, community)
-  service/                  # Use cases & repository ports (auth, catalog, series, playback, watchlist, history, profile, log, list)
+  service/                  # Use cases & repository ports (auth, account, session, catalog, series, playback, watchlist, history, profile, log, list)
   repository/               # MySQL adapters (sqlmock-tested)
   handler/                  # HTTP adapters (JSON DTOs, status mapping, Cache-Control)
-  middleware/               # RequireAuth, OptionalAuth, RequireAdminKey, RateLimit, SecurityHeaders
+  mail/                     # SMTPMailer & transactional email templates (verify email, password reset, email change, security notices)
+  middleware/               # RequireAuth, OptionalAuth, RequireAdminKey, RequireSameOrigin, RateLimit, SecurityHeaders, session_cookie
   router/                   # Chi router wiring, CORS (GET/POST/PUT/PATCH/DELETE/OPTIONS), Gzip Compress(5)
   idlix/                    # MirrorManager, Resolver, CatalogSyncer, SeriesFetcher, cookie parser
   ingest/                   # Shared scraper HTTP client & normalization utilities
-migrations/                 # SQL schema & index migrations (000001..0013)
+migrations/                 # SQL schema & index migrations (000001..0014)
 frontend/
   app/                      # Next.js App Router pages & server API routes (/api/featured, /api/tmdb, /api/tmdb-status)
-  components/               # Navbar, HeroSection, FilmCard, SeriesCard, FilmRow, SeriesRow, FilmGrid, Footer
+  components/               # Navbar, HeroSection, FilmCard, SeriesCard, FilmRow, SeriesRow, FilmGrid, EmailVerificationBanner, Footer
   components/community/     # StarRating, RatingHistogram, ReviewCard, ListCollageCard, MediaActionBar, modals, CommunityReviewsSection
+  components/settings/      # Account & security management panels (/pengaturan)
   components/admin/         # CatalogSyncPanel, IDLIXImportPanel
   hooks/                    # useAuth (hydrates GET /auth/me), useWatchlist
   lib/                      # api.js (Go API client), tmdb.js (server-only!), youtube.js, communityHelpers.js
@@ -75,8 +78,9 @@ cd frontend; npm start        # production server (:3000)
 Never import `net/http` or `database/sql` inside `internal/domain` or `internal/service`.
 
 ### Authentication & Privacy Rules
-- `middleware.RequireAuth`: enforces valid JWT (`Authorization: Bearer` or `auth_token` cookie); returns `401` otherwise.
-- `middleware.OptionalAuth`: injects `userID` into context if a valid token is present, otherwise continues anonymously (never returns `401`). Used on public community endpoints (`GET /media/{type}/{slug}/community`, `/reviews`, `GET /lists`, `GET /lists/{id}`, `GET /users/{username}/lists`, `GET /community/*`).
+- `middleware.RequireAuth`: enforces a valid `maru_session` HttpOnly cookie (`SameSite=Lax`, opaque token hashed with SHA-256 in MySQL `sessions` table) — **no `Authorization: Bearer` header or JWT**; performs sliding refresh on persistent cookies when `last_seen_at` is older than `SessionTouchInterval` (`1h`); returns `401` otherwise.
+- `middleware.OptionalAuth`: extracts and verifies the `maru_session` cookie if present, injecting `userID` and `sessionID` into context, otherwise continues anonymously (never returns `401`). Used on public community endpoints (`GET /media/{type}/{slug}/community`, `/reviews`, `GET /lists`, `GET /lists/{id}`, `GET /users/{username}/lists`, `GET /community/*`) and optional-auth endpoints (`POST /auth/logout`, `POST /account/email/confirm`).
+- `middleware.RequireSameOrigin`: enforces same-origin CSRF protection on state-changing requests (`POST`, `PUT`, `PATCH`, `DELETE`) using `Origin` (with `Referer` `scheme://host` fallback) against `ALLOWED_ORIGINS`; requests with neither header are allowed for non-browser callers.
 - `middleware.RequireAdminKey`: protects all `/admin/*` endpoints via `X-Admin-Key` header.
 - **Privacy invariants**:
   - Never expose `email` or `password_hash` on public endpoints (`GET /users/{username}`, reviews, lists).
@@ -120,7 +124,8 @@ Never import `net/http` or `database/sql` inside `internal/domain` or `internal/
 3. **`useSearchParams()` in Next.js 14**: Any page using `useSearchParams()` (`/search`, `/login`, `/lists`) MUST wrap the inner component in `<Suspense>` or `npm run build` will fail.
 4. **Next.js `images.unoptimized: true`**: Keep `unoptimized: true` in `frontend/next.config.js` so TMDB CDN posters load directly without Node.js CPU re-encoding.
 5. **Dev server after `npm run build`**: Running `npm run build` while `npm run dev` is active invalidates `.next/`; always restart `npm run dev` afterwards.
-6. **CORS methods**: `internal/router/cors.go` MUST allow `GET, POST, PUT, PATCH, DELETE, OPTIONS` and headers `Authorization, Content-Type, X-Admin-Key`.
+6. **CORS methods & headers**: `internal/router/cors.go` MUST allow `GET, POST, PUT, PATCH, DELETE, OPTIONS`, `Access-Control-Allow-Credentials: true`, and headers `Content-Type, X-Admin-Key` (`Authorization` was dropped with `maru_session` cookie-only auth).
 7. **IDLIX mirror discipline**: Never hardcode an IDLIX mirror domain in runtime services; always read `MirrorManager.GetActiveMirror()`.
 8. **MySQL `films` vs `series`**: IDLIX's `/api/browse` mixes movies and TV series; always use `/api/movies?page=N` for movies and `/api/series?page=N` for series (as `CatalogSyncer` does).
 9. **Security & anti-bot boundaries**: Never attempt to bypass IDLIX verification/CAPTCHA gates programmatically. Verified browser cookies are configured manually by the admin via `/admin` and persisted in MySQL `app_settings`.
+10. **Browser API proxy & no `localStorage` tokens**: Browser calls Go only via the `/api` rewrite (`/api/:path*` → `API_BASE_URL/:path*` in `frontend/next.config.js`) with `credentials: 'include'` and the `maru_session` HttpOnly cookie; never reintroduce `localStorage` tokens or `Authorization: Bearer` headers.

@@ -20,6 +20,10 @@ Menggabungkan pengalaman sinematik **IDLIX** (Hero full-screen HD + logo judul r
 - **Custom List Publik & Privat (`/lists`, `/lists/[id]`)**: Buat daftar film/serial bernomor (*ranked*) atau bebas, lengkap dengan kartu kolase 4 poster, catatan per judul, dan rating pribadi pembuat list.
 - **Profil Publik (`/u/[username]`)**: Username unik otomatis (bisa diedit), bio, statistik tontonan, histogram rating, tab *Ditonton & Rating*, *Review*, dan *List*.
 
+### Akun & Keamanan
+- **Sesi Cookie HttpOnly (`maru_session`)**: Autentikasi berbasis sesi persisten/non-persisten (`Ingat saya`) yang tersimpan di MySQL (`sessions`), proteksi CSRF *same-origin*, dan rotasi/pencabutan sesi per perangkat di `/pengaturan`.
+- **Verifikasi Email & Pemulihan Akun**: Banner verifikasi email, kirim ulang verifikasi (`/verifikasi-email`), lupa/reset password (`/lupa-password`, `/reset-password`), ubah email dengan konfirmasi ke email baru + notifikasi keamanan ke email lama (`/konfirmasi-email`), dan hapus akun permanen.
+
 ### Operasional & Admin (`/admin`)
 - **Dynamic IDLIX Mirror Manager**: Auto-discovery mirror aktif, pemantauan latensi/kesehatan, tambah/aktifkan/hapus mirror yang tersimpan di MySQL.
 - **Manajemen Cookie Sesi IDLIX**: Konfigurasi cookie sesi terverifikasi untuk playback HD yang tersimpan persisten di MySQL (`app_settings`).
@@ -36,6 +40,7 @@ Menggabungkan pengalaman sinematik **IDLIX** (Hero full-screen HD + logo judul r
 - **Go** 1.22+
 - **Node.js** 18+
 - **MySQL** 8.0+
+- **Mailpit** (opsional untuk pengembangan lokal) — penangkap email SMTP lokal untuk verifikasi email, reset password, dan notifikasi keamanan
 - **TMDB API Key (v3)** — untuk logo judul resmi, backdrop HD, tagline, dan daftar film populer
 
 ---
@@ -49,25 +54,48 @@ Buat file `.env` di root proyek (lihat `.env.example`):
 ```env
 ADDR=:8080
 MYSQL_DSN=root:@tcp(127.0.0.1:3306)/film_api?parseTime=true
-JWT_SECRET=ganti-dengan-secret-panjang-minimal-32-karakter
 ADMIN_KEY=ganti-dengan-admin-key-rahasia
-ALLOWED_ORIGINS=http://localhost:3000
+ALLOWED_ORIGINS=http://localhost:3000,http://127.0.0.1:3000
 SYNC_INTERVAL_HOURS=6
+
+# SMTP & Email (default ke Mailpit lokal port 1025)
+SMTP_HOST=localhost
+SMTP_PORT=1025
+SMTP_USER=
+SMTP_PASS=
+MAIL_FROM="MARU Cinema <no-reply@maru.local>"
+APP_BASE_URL=http://localhost:3000
+
+# Session Cookie Security (set true di produksi HTTPS)
+COOKIE_SECURE=false
 ```
 
-Buat file `frontend/.env.local` (Next.js membaca `TMDB_API_KEYS` dari sini):
+Buat file `frontend/.env.local` (Next.js membaca `API_BASE_URL` dan `TMDB_API_KEYS` di sisi server):
 
 ```env
-NEXT_PUBLIC_API_URL=http://localhost:8080
 API_BASE_URL=http://localhost:8080
 TMDB_API_KEYS=your_tmdb_v3_api_key_here
 ```
 
 ### 2. Migrasi Database MySQL
 
-Jalankan migrasi di folder `migrations/` secara berurutan (`000001_init_schema.up.sql` / `0001_init.sql` hingga `0013_perf_indexes.up.sql`) pada database `film_api`.
+Jalankan migrasi di folder `migrations/` secara berurutan (`000001_init_schema.up.sql` / `0001_init.sql` hingga `0014_sessions_and_account.up.sql`) pada database `film_api`.
 
-### 3. Jalankan Backend Go (`:8080`)
+### 3. Jalankan Mailpit (Email Transaksional Lokal)
+
+Backend Go mengirim email verifikasi akun, reset password, konfirmasi ubah email, dan notifikasi keamanan melalui SMTP (`SMTP_HOST=localhost`, `SMTP_PORT=1025` secara default). Untuk pengujian lokal, jalankan [Mailpit](https://mailpit.axllent.org/) dengan Docker atau biner lokal:
+
+```powershell
+# Opsi 1: Docker
+docker run -d --name maru-mailpit -p 1025:1025 -p 8025:8025 axllent/mailpit
+
+# Opsi 2: Biner Mailpit (jika sudah terpasang)
+mailpit
+```
+
+Buka Web UI Mailpit di `http://localhost:8025` untuk melihat semua email yang dikirim oleh backend.
+
+### 4. Jalankan Backend Go (`:8080`)
 
 ```powershell
 go mod download
@@ -77,7 +105,7 @@ go build -o api.exe ./cmd/api
 
 Verifikasi kesehatan backend: `GET http://localhost:8080/healthz`
 
-### 4. Jalankan Frontend Next.js (`:3000`)
+### 5. Jalankan Frontend Next.js (`:3000`)
 
 ```powershell
 cd frontend
