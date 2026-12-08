@@ -98,11 +98,6 @@ type PasswordHasher interface {
 	Verify(plain, hash string) bool
 }
 
-// TokenIssuer creates an auth token for a user. It is a port: the JWT detail lives outside.
-type TokenIssuer interface {
-	Issue(userID int64) (string, error)
-}
-
 // PlaybackSigner produces a time-limited, signed playback URL for a film.
 // The CDN/provider detail lives outside the application layer.
 type PlaybackSigner interface {
