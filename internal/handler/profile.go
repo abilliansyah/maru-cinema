@@ -35,22 +35,24 @@ func (h *ProfileHandler) ProtectedRoutes(r chi.Router) {
 }
 
 type meResponse struct {
-	ID          int64     `json:"id"`
-	Email       string    `json:"email"`
-	Username    string    `json:"username"`
-	DisplayName string    `json:"display_name"`
-	Bio         string    `json:"bio"`
-	CreatedAt   time.Time `json:"created_at"`
+	ID            int64     `json:"id"`
+	Email         string    `json:"email"`
+	EmailVerified bool      `json:"email_verified"`
+	Username      string    `json:"username"`
+	DisplayName   string    `json:"display_name"`
+	Bio           string    `json:"bio"`
+	CreatedAt     time.Time `json:"created_at"`
 }
 
 func toMeResponse(u domain.User) meResponse {
 	return meResponse{
-		ID:          u.ID,
-		Email:       u.Email,
-		Username:    u.Username,
-		DisplayName: u.DisplayName,
-		Bio:         u.Bio,
-		CreatedAt:   u.CreatedAt,
+		ID:            u.ID,
+		Email:         u.Email,
+		EmailVerified: u.EmailVerifiedAt != nil,
+		Username:      u.Username,
+		DisplayName:   u.DisplayName,
+		Bio:           u.Bio,
+		CreatedAt:     u.CreatedAt,
 	}
 }
 

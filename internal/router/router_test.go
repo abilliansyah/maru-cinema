@@ -14,20 +14,25 @@ import (
 
 	"github.com/abilliansyah/film-api/internal/domain"
 	"github.com/abilliansyah/film-api/internal/handler"
+	"github.com/abilliansyah/film-api/internal/middleware"
 	"github.com/abilliansyah/film-api/internal/router"
 	"github.com/abilliansyah/film-api/internal/service"
 )
 
-type mockTokenVerifier struct {
+type mockSessionVerifier struct {
 	validToken string
 	userID     int64
+	sessionID  int64
 }
 
-func (m *mockTokenVerifier) Verify(token string) (int64, error) {
-	if token == m.validToken {
-		return m.userID, nil
+func (m *mockSessionVerifier) VerifySession(_ context.Context, raw string) (middleware.VerifiedSession, error) {
+	if raw == m.validToken {
+		return middleware.VerifiedSession{
+			UserID:    m.userID,
+			SessionID: m.sessionID,
+		}, nil
 	}
-	return 0, errors.New("invalid token")
+	return middleware.VerifiedSession{}, errors.New("invalid session")
 }
 
 type mockFilmRepo struct {
@@ -84,8 +89,8 @@ func setupTestRouter() http.Handler {
 	return router.New(router.Deps{
 		Catalog:        catalogHandler,
 		Playback:       playbackHandler,
-		Tokens:         &mockTokenVerifier{validToken: "valid-jwt-token", userID: 42},
-		AllowedOrigins: []string{"*"},
+		Sessions:       &mockSessionVerifier{validToken: "valid-session-token", userID: 42, sessionID: 10},
+		AllowedOrigins: []string{"http://localhost:3000"},
 	})
 }
 
@@ -102,9 +107,9 @@ func TestRouter_PlaybackAuthProtection(t *testing.T) {
 		}
 	})
 
-	t.Run("authenticated playback request with valid token succeeds", func(t *testing.T) {
+	t.Run("authenticated playback request with valid session cookie succeeds", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/films/test-film/playback", nil)
-		req.Header.Set("Authorization", "Bearer valid-jwt-token")
+		req.AddCookie(&http.Cookie{Name: middleware.SessionCookieName, Value: "valid-session-token"})
 		rec := httptest.NewRecorder()
 		r.ServeHTTP(rec, req)
 
@@ -153,6 +158,9 @@ func TestRouter_CORSAllowsAdminKeyHeader(t *testing.T) {
 	allowHeaders := rec.Header().Get("Access-Control-Allow-Headers")
 	if !strings.Contains(allowHeaders, "X-Admin-Key") {
 		t.Errorf("Access-Control-Allow-Headers = %q, want it to contain X-Admin-Key", allowHeaders)
+	}
+	if strings.Contains(allowHeaders, "Authorization") {
+		t.Errorf("Access-Control-Allow-Headers = %q, must not contain Authorization", allowHeaders)
 	}
 	allowMethods := rec.Header().Get("Access-Control-Allow-Methods")
 	for _, m := range []string{"PUT", "PATCH"} {
@@ -274,8 +282,8 @@ func TestRouter_CommunityAndListsRoutes(t *testing.T) {
 		Profile:        profileHandler,
 		Log:            logHandler,
 		List:           listHandler,
-		Tokens:         &mockTokenVerifier{validToken: "valid-jwt-token", userID: 42},
-		AllowedOrigins: []string{"*"},
+		Sessions:       &mockSessionVerifier{validToken: "valid-session-token", userID: 42, sessionID: 10},
+		AllowedOrigins: []string{"http://localhost:3000"},
 	})
 
 	t.Run("GET /lists/me requires auth and does not collide with /lists/{id}", func(t *testing.T) {
@@ -287,7 +295,7 @@ func TestRouter_CommunityAndListsRoutes(t *testing.T) {
 		}
 
 		reqAuth := httptest.NewRequest(http.MethodGet, "/lists/me", nil)
-		reqAuth.Header.Set("Authorization", "Bearer valid-jwt-token")
+		reqAuth.AddCookie(&http.Cookie{Name: middleware.SessionCookieName, Value: "valid-session-token"})
 		recAuth := httptest.NewRecorder()
 		r.ServeHTTP(recAuth, reqAuth)
 		if recAuth.Code != http.StatusOK {
@@ -362,5 +370,20 @@ func TestRouter_GzipCompression(t *testing.T) {
 	}
 	if payload["status"] != "healthy" {
 		t.Errorf("status = %q, want %q", payload["status"], "healthy")
+	}
+}
+
+func TestRouter_CrossOriginPostRejected(t *testing.T) {
+	r := router.New(router.Deps{
+		AllowedOrigins: []string{"http://localhost:3000"},
+	})
+
+	req := httptest.NewRequest(http.MethodPost, "/auth/login", strings.NewReader(`{"email":"a@b.c","password":"secret123"}`))
+	req.Header.Set("Origin", "http://evil.test")
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403; body = %s", rec.Code, rec.Body.String())
 	}
 }

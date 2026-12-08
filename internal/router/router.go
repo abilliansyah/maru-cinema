@@ -24,6 +24,7 @@ type Deps struct {
 	Catalog        *handler.CatalogHandler
 	Series         *handler.SeriesHandler
 	Auth           *handler.AuthHandler
+	Account        *handler.AccountHandler
 	Watchlist      *handler.WatchlistHandler
 	History        *handler.HistoryHandler
 	Playback       *handler.PlaybackHandler
@@ -33,7 +34,8 @@ type Deps struct {
 	Admin          *handler.AdminHandler
 	AdminKey       string
 	DB             DBPinger
-	Tokens         middleware.TokenVerifier
+	Sessions       middleware.SessionVerifier
+	SecureCookie   bool
 	AllowedOrigins []string
 }
 
@@ -48,6 +50,7 @@ func New(deps Deps) http.Handler {
 	r.Use(chimiddleware.Recoverer)
 	r.Use(middleware.SecurityHeaders)
 	r.Use(cors(deps.AllowedOrigins))
+	r.Use(middleware.RequireSameOrigin(deps.AllowedOrigins))
 	r.Use(chimiddleware.Compress(5))
 
 	r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) {
@@ -73,6 +76,15 @@ func New(deps Deps) http.Handler {
 		}
 	})
 
+	// Optional-auth account/auth routes with strict rate limiting (15 requests per minute)
+	r.Group(func(authOptRouter chi.Router) {
+		authOptRouter.Use(middleware.RateLimit(15, 1*time.Minute))
+		authOptRouter.Use(middleware.OptionalAuth(deps.Sessions, deps.SecureCookie))
+		if deps.Auth != nil {
+			deps.Auth.OptionalAuthRoutes(authOptRouter)
+		}
+	})
+
 	// Public catalog & profile routes with generous rate limit (120 requests per minute)
 	r.Group(func(catalogRouter chi.Router) {
 		catalogRouter.Use(middleware.RateLimit(120, 1*time.Minute))
@@ -90,7 +102,7 @@ func New(deps Deps) http.Handler {
 	// Optional-auth community routes (120 requests per minute)
 	r.Group(func(optRouter chi.Router) {
 		optRouter.Use(middleware.RateLimit(120, 1*time.Minute))
-		optRouter.Use(middleware.OptionalAuth(deps.Tokens))
+		optRouter.Use(middleware.OptionalAuth(deps.Sessions, deps.SecureCookie))
 		if deps.Log != nil {
 			deps.Log.OptionalAuthRoutes(optRouter)
 		}
@@ -108,9 +120,15 @@ func New(deps Deps) http.Handler {
 		})
 	}
 
-	// Protected routes (requires valid JWT token)
+	// Protected routes (requires valid session cookie)
 	r.Group(func(protected chi.Router) {
-		protected.Use(middleware.RequireAuth(deps.Tokens))
+		protected.Use(middleware.RequireAuth(deps.Sessions, deps.SecureCookie))
+		if deps.Auth != nil {
+			deps.Auth.ProtectedRoutes(protected)
+		}
+		if deps.Account != nil {
+			deps.Account.Routes(protected)
+		}
 		if deps.Watchlist != nil {
 			deps.Watchlist.Routes(protected)
 		}

@@ -231,3 +231,75 @@ func TestProfileHandler(t *testing.T) {
 		}
 	})
 }
+
+func TestProfileHandler_Me_EmailVerified(t *testing.T) {
+	now := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+	verifiedAt := now.Add(-time.Hour)
+
+	repo := newStubProfileRepo()
+	repo.seed(domain.User{
+		ID:              1,
+		Email:           "unverified@maru.tv",
+		Username:        "unverified",
+		DisplayName:     "Unverified",
+		EmailVerifiedAt: nil,
+		CreatedAt:       now,
+	}, domain.ProfileStats{})
+	repo.seed(domain.User{
+		ID:              2,
+		Email:           "verified@maru.tv",
+		Username:        "verified",
+		DisplayName:     "Verified",
+		EmailVerifiedAt: &verifiedAt,
+		CreatedAt:       now,
+	}, domain.ProfileStats{})
+
+	svc := service.NewProfileService(repo)
+	h := NewProfileHandler(svc)
+
+	t.Run("unverified user returns email_verified false", func(t *testing.T) {
+		r := chi.NewRouter()
+		r.Use(middleware.RequireAuth(stubTokenVerifier{userID: 1}, false))
+		h.ProtectedRoutes(r)
+
+		req := httptest.NewRequest(http.MethodGet, "/auth/me", nil)
+		req.AddCookie(&http.Cookie{Name: middleware.SessionCookieName, Value: "valid"})
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200; body = %s", rec.Code, rec.Body.String())
+		}
+		var body map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		v, ok := body["email_verified"].(bool)
+		if !ok || v {
+			t.Errorf("email_verified = %#v, want false", body["email_verified"])
+		}
+	})
+
+	t.Run("verified user returns email_verified true", func(t *testing.T) {
+		r := chi.NewRouter()
+		r.Use(middleware.RequireAuth(stubTokenVerifier{userID: 2}, false))
+		h.ProtectedRoutes(r)
+
+		req := httptest.NewRequest(http.MethodGet, "/auth/me", nil)
+		req.AddCookie(&http.Cookie{Name: middleware.SessionCookieName, Value: "valid"})
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200; body = %s", rec.Code, rec.Body.String())
+		}
+		var body map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		v, ok := body["email_verified"].(bool)
+		if !ok || !v {
+			t.Errorf("email_verified = %#v, want true", body["email_verified"])
+		}
+	})
+}

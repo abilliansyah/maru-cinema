@@ -15,7 +15,7 @@ func cors(allowedOrigins []string) func(http.Handler) http.Handler {
 				w.Header().Set("Vary", "Origin")
 				w.Header().Set("Access-Control-Allow-Credentials", "true")
 				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-				w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Admin-Key")
+				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-Admin-Key")
 				w.Header().Set("Access-Control-Expose-Headers", "X-Total-Count")
 			}
 			if r.Method == http.MethodOptions {
