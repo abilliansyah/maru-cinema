@@ -142,3 +142,12 @@ type AccountRepository interface {
 	UpdateEmail(ctx context.Context, userID int64, email string, verifiedAt time.Time) error // duplicate → domain.ErrEmailTaken
 	Delete(ctx context.Context, userID int64) error
 }
+
+// AccountMailer sends transactional account and security emails.
+type AccountMailer interface {
+	SendVerifyEmail(ctx context.Context, to, name, link string) error
+	SendPasswordReset(ctx context.Context, to, name, link string) error
+	SendEmailChangeConfirm(ctx context.Context, to, name, link string) error
+	SendEmailChangedNotice(ctx context.Context, oldEmail, name, newEmail string) error
+	SendPasswordChangedNotice(ctx context.Context, to, name string) error
+}

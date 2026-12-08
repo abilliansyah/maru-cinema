@@ -14,10 +14,16 @@ import (
 type Config struct {
 	Addr              string
 	MySQLDSN          string
-	JWTSecret         string
 	AdminKey          string
 	AllowedOrigins    []string
 	SyncIntervalHours int
+	SMTPHost          string
+	SMTPPort          int
+	SMTPUser          string
+	SMTPPass          string
+	MailFrom          string
+	AppBaseURL        string
+	CookieSecure      bool
 }
 
 // Load reads configuration by first attempting to load .env files if present,
@@ -33,16 +39,19 @@ func LoadFromEnv() (Config, error) {
 	cfg := Config{
 		Addr:              env("ADDR", ":8080"),
 		MySQLDSN:          os.Getenv("MYSQL_DSN"),
-		JWTSecret:         os.Getenv("JWT_SECRET"),
 		AdminKey:          os.Getenv("ADMIN_KEY"),
 		AllowedOrigins:    splitAndTrim(env("ALLOWED_ORIGINS", "http://localhost:3000")),
 		SyncIntervalHours: parseNonNegativeIntEnv("SYNC_INTERVAL_HOURS", 6),
+		SMTPHost:          env("SMTP_HOST", "localhost"),
+		SMTPPort:          parsePositiveIntEnv("SMTP_PORT", 1025),
+		SMTPUser:          strings.TrimSpace(os.Getenv("SMTP_USER")),
+		SMTPPass:          os.Getenv("SMTP_PASS"),
+		MailFrom:          env("MAIL_FROM", "MARU Cinema <no-reply@maru.local>"),
+		AppBaseURL:        env("APP_BASE_URL", "http://localhost:3000"),
+		CookieSecure:      strings.TrimSpace(os.Getenv("COOKIE_SECURE")) == "true",
 	}
 	if cfg.MySQLDSN == "" {
 		return Config{}, fmt.Errorf("MYSQL_DSN is required")
-	}
-	if cfg.JWTSecret == "" {
-		return Config{}, fmt.Errorf("JWT_SECRET is required")
 	}
 	if cfg.AdminKey == "" {
 		return Config{}, fmt.Errorf("ADMIN_KEY is required")
@@ -108,6 +117,18 @@ func parseNonNegativeIntEnv(key string, fallback int) int {
 	}
 	v, err := strconv.Atoi(raw)
 	if err != nil || v < 0 {
+		return fallback
+	}
+	return v
+}
+
+func parsePositiveIntEnv(key string, fallback int) int {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return fallback
+	}
+	v, err := strconv.Atoi(raw)
+	if err != nil || v <= 0 {
 		return fallback
 	}
 	return v
