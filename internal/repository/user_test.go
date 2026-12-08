@@ -25,10 +25,10 @@ func TestUserStore_ByEmail(t *testing.T) {
 
 	t.Run("found user returns domain user", func(t *testing.T) {
 		now := time.Now()
-		rows := sqlmock.NewRows([]string{"id", "email", "username", "bio", "password_hash", "display_name", "created_at"}).
-			AddRow(1, "test@example.com", "test_user", "Film lover", "hashedpass", "Test User", now)
+		rows := sqlmock.NewRows([]string{"id", "email", "username", "bio", "password_hash", "display_name", "created_at", "email_verified_at", "password_changed_at"}).
+			AddRow(1, "test@example.com", "test_user", "Film lover", "hashedpass", "Test User", now, nil, nil)
 
-		mock.ExpectQuery(`SELECT id, email, username, bio, password_hash, display_name, created_at FROM users WHERE email = \?`).
+		mock.ExpectQuery(`SELECT id, email, username, bio, password_hash, display_name, created_at, email_verified_at, password_changed_at FROM users WHERE email = \?`).
 			WithArgs("test@example.com").
 			WillReturnRows(rows)
 
@@ -42,9 +42,9 @@ func TestUserStore_ByEmail(t *testing.T) {
 	})
 
 	t.Run("not found returns ErrUserNotFound", func(t *testing.T) {
-		mock.ExpectQuery(`SELECT id, email, username, bio, password_hash, display_name, created_at FROM users WHERE email = \?`).
+		mock.ExpectQuery(`SELECT id, email, username, bio, password_hash, display_name, created_at, email_verified_at, password_changed_at FROM users WHERE email = \?`).
 			WithArgs("unknown@example.com").
-			WillReturnRows(sqlmock.NewRows([]string{"id", "email", "username", "bio", "password_hash", "display_name", "created_at"}))
+			WillReturnRows(sqlmock.NewRows([]string{"id", "email", "username", "bio", "password_hash", "display_name", "created_at", "email_verified_at", "password_changed_at"}))
 
 		_, err := store.ByEmail(ctx, "unknown@example.com")
 		if !errors.Is(err, domain.ErrUserNotFound) {
@@ -65,10 +65,10 @@ func TestUserStore_ByID(t *testing.T) {
 
 	t.Run("found user returns domain user", func(t *testing.T) {
 		now := time.Now()
-		rows := sqlmock.NewRows([]string{"id", "email", "username", "bio", "password_hash", "display_name", "created_at"}).
-			AddRow(2, "alice@example.com", "alice", "Sci-fi fan", "hashedpass", "Alice", now)
+		rows := sqlmock.NewRows([]string{"id", "email", "username", "bio", "password_hash", "display_name", "created_at", "email_verified_at", "password_changed_at"}).
+			AddRow(2, "alice@example.com", "alice", "Sci-fi fan", "hashedpass", "Alice", now, nil, nil)
 
-		mock.ExpectQuery(`SELECT id, email, username, bio, password_hash, display_name, created_at FROM users WHERE id = \?`).
+		mock.ExpectQuery(`SELECT id, email, username, bio, password_hash, display_name, created_at, email_verified_at, password_changed_at FROM users WHERE id = \?`).
 			WithArgs(int64(2)).
 			WillReturnRows(rows)
 
@@ -82,9 +82,9 @@ func TestUserStore_ByID(t *testing.T) {
 	})
 
 	t.Run("not found returns ErrUserNotFound", func(t *testing.T) {
-		mock.ExpectQuery(`SELECT id, email, username, bio, password_hash, display_name, created_at FROM users WHERE id = \?`).
+		mock.ExpectQuery(`SELECT id, email, username, bio, password_hash, display_name, created_at, email_verified_at, password_changed_at FROM users WHERE id = \?`).
 			WithArgs(int64(99)).
-			WillReturnRows(sqlmock.NewRows([]string{"id", "email", "username", "bio", "password_hash", "display_name", "created_at"}))
+			WillReturnRows(sqlmock.NewRows([]string{"id", "email", "username", "bio", "password_hash", "display_name", "created_at", "email_verified_at", "password_changed_at"}))
 
 		_, err := store.ByID(ctx, 99)
 		if !errors.Is(err, domain.ErrUserNotFound) {
@@ -166,10 +166,10 @@ func TestUserStore_ByUsername(t *testing.T) {
 
 	t.Run("found user by normalized username", func(t *testing.T) {
 		now := time.Now()
-		rows := sqlmock.NewRows([]string{"id", "email", "username", "bio", "password_hash", "display_name", "created_at"}).
-			AddRow(5, "cine@maru.tv", "cinephile", "Love indie films", "hash", "Cine Phile", now)
+		rows := sqlmock.NewRows([]string{"id", "email", "username", "bio", "password_hash", "display_name", "created_at", "email_verified_at", "password_changed_at"}).
+			AddRow(5, "cine@maru.tv", "cinephile", "Love indie films", "hash", "Cine Phile", now, nil, nil)
 
-		mock.ExpectQuery(`SELECT id, email, username, bio, password_hash, display_name, created_at FROM users WHERE username = \?`).
+		mock.ExpectQuery(`SELECT id, email, username, bio, password_hash, display_name, created_at, email_verified_at, password_changed_at FROM users WHERE username = \?`).
 			WithArgs("cinephile").
 			WillReturnRows(rows)
 
@@ -183,9 +183,9 @@ func TestUserStore_ByUsername(t *testing.T) {
 	})
 
 	t.Run("not found returns ErrUserNotFound", func(t *testing.T) {
-		mock.ExpectQuery(`SELECT id, email, username, bio, password_hash, display_name, created_at FROM users WHERE username = \?`).
+		mock.ExpectQuery(`SELECT id, email, username, bio, password_hash, display_name, created_at, email_verified_at, password_changed_at FROM users WHERE username = \?`).
 			WithArgs("ghost").
-			WillReturnRows(sqlmock.NewRows([]string{"id", "email", "username", "bio", "password_hash", "display_name", "created_at"}))
+			WillReturnRows(sqlmock.NewRows([]string{"id", "email", "username", "bio", "password_hash", "display_name", "created_at", "email_verified_at", "password_changed_at"}))
 
 		_, err := store.ByUsername(ctx, "ghost")
 		if !errors.Is(err, domain.ErrUserNotFound) {
@@ -210,9 +210,9 @@ func TestUserStore_UpdateProfile(t *testing.T) {
 			WithArgs("New Name", "new_handle", "Updated bio", int64(3)).
 			WillReturnResult(sqlmock.NewResult(0, 1))
 
-		rows := sqlmock.NewRows([]string{"id", "email", "username", "bio", "password_hash", "display_name", "created_at"}).
-			AddRow(3, "u3@maru.tv", "new_handle", "Updated bio", "hash", "New Name", now)
-		mock.ExpectQuery(`SELECT id, email, username, bio, password_hash, display_name, created_at FROM users WHERE id = \?`).
+		rows := sqlmock.NewRows([]string{"id", "email", "username", "bio", "password_hash", "display_name", "created_at", "email_verified_at", "password_changed_at"}).
+			AddRow(3, "u3@maru.tv", "new_handle", "Updated bio", "hash", "New Name", now, nil, nil)
+		mock.ExpectQuery(`SELECT id, email, username, bio, password_hash, display_name, created_at, email_verified_at, password_changed_at FROM users WHERE id = \?`).
 			WithArgs(int64(3)).
 			WillReturnRows(rows)
 
@@ -241,9 +241,9 @@ func TestUserStore_UpdateProfile(t *testing.T) {
 			WithArgs("Name", "handle", "bio", int64(999)).
 			WillReturnResult(sqlmock.NewResult(0, 0))
 
-		mock.ExpectQuery(`SELECT id, email, username, bio, password_hash, display_name, created_at FROM users WHERE id = \?`).
+		mock.ExpectQuery(`SELECT id, email, username, bio, password_hash, display_name, created_at, email_verified_at, password_changed_at FROM users WHERE id = \?`).
 			WithArgs(int64(999)).
-			WillReturnRows(sqlmock.NewRows([]string{"id", "email", "username", "bio", "password_hash", "display_name", "created_at"}))
+			WillReturnRows(sqlmock.NewRows([]string{"id", "email", "username", "bio", "password_hash", "display_name", "created_at", "email_verified_at", "password_changed_at"}))
 
 		_, err := store.UpdateProfile(ctx, 999, "Name", "handle", "bio")
 		if !errors.Is(err, domain.ErrUserNotFound) {
@@ -298,5 +298,111 @@ func TestUserStore_ProfileStats(t *testing.T) {
 	}
 	if stats.RatingHistogram[9].Rating != 5.0 || stats.RatingHistogram[9].Count != 5 {
 		t.Errorf("bucket 9 = %+v, want {5.0 5}", stats.RatingHistogram[9])
+	}
+}
+
+func TestUserStore_ByID_ScansVerification(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("failed to create sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	store := repository.NewUserStore(db)
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Second)
+	verifiedAt := now.Add(-time.Hour)
+	pwChangedAt := now.Add(-30 * time.Minute)
+
+	rows := sqlmock.NewRows([]string{
+		"id", "email", "username", "bio", "password_hash", "display_name", "created_at", "email_verified_at", "password_changed_at",
+	}).AddRow(2, "alice@example.com", "alice", "Sci-fi fan", "hashedpass", "Alice", now, verifiedAt, pwChangedAt)
+
+	mock.ExpectQuery(`SELECT id, email, username, bio, password_hash, display_name, created_at, email_verified_at, password_changed_at FROM users WHERE id = \?`).
+		WithArgs(int64(2)).
+		WillReturnRows(rows)
+
+	u, err := store.ByID(ctx, 2)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if u.EmailVerifiedAt == nil || !u.EmailVerifiedAt.Equal(verifiedAt) {
+		t.Errorf("EmailVerifiedAt = %v, want %v", u.EmailVerifiedAt, verifiedAt)
+	}
+	if u.PasswordChangedAt == nil || !u.PasswordChangedAt.Equal(pwChangedAt) {
+		t.Errorf("PasswordChangedAt = %v, want %v", u.PasswordChangedAt, pwChangedAt)
+	}
+}
+
+func TestUserStore_UpdateEmail_Duplicate(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("failed to create sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	store := repository.NewUserStore(db)
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Second)
+
+	mock.ExpectExec(`UPDATE users SET email = \?, email_verified_at = \? WHERE id = \?`).
+		WithArgs("taken@example.com", now, int64(3)).
+		WillReturnError(&mysql.MySQLError{Number: 1062, Message: "Duplicate entry for key 'email'"})
+
+	err = store.UpdateEmail(ctx, 3, "taken@example.com", now)
+	if !errors.Is(err, domain.ErrEmailTaken) {
+		t.Errorf("got error %v, want ErrEmailTaken", err)
+	}
+}
+
+func TestUserStore_AccountMethods(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("failed to create sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	store := repository.NewUserStore(db)
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Second)
+
+	t.Run("MarkEmailVerified", func(t *testing.T) {
+		mock.ExpectExec(`UPDATE users SET email_verified_at = \? WHERE id = \?`).
+			WithArgs(now, int64(3)).
+			WillReturnResult(sqlmock.NewResult(0, 1))
+		if err := store.MarkEmailVerified(ctx, 3, now); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	})
+
+	t.Run("UpdatePassword", func(t *testing.T) {
+		mock.ExpectExec(`UPDATE users SET password_hash = \?, password_changed_at = \? WHERE id = \?`).
+			WithArgs("newhash", now, int64(3)).
+			WillReturnResult(sqlmock.NewResult(0, 1))
+		if err := store.UpdatePassword(ctx, 3, "newhash", now); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	})
+
+	t.Run("UpdateEmail success", func(t *testing.T) {
+		mock.ExpectExec(`UPDATE users SET email = \?, email_verified_at = \? WHERE id = \?`).
+			WithArgs("new@maru.tv", now, int64(3)).
+			WillReturnResult(sqlmock.NewResult(0, 1))
+		if err := store.UpdateEmail(ctx, 3, "new@maru.tv", now); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	})
+
+	t.Run("Delete", func(t *testing.T) {
+		mock.ExpectExec(`DELETE FROM users WHERE id = \?`).
+			WithArgs(int64(3)).
+			WillReturnResult(sqlmock.NewResult(0, 1))
+		if err := store.Delete(ctx, 3); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	})
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Errorf("unmet expectations: %v", err)
 	}
 }

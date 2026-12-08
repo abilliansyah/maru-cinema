@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/go-sql-driver/mysql"
 
@@ -13,7 +14,7 @@ import (
 	"github.com/abilliansyah/film-api/internal/service"
 )
 
-// UserStore is a MySQL-backed service.UserRepository and service.ProfileRepository.
+// UserStore is a MySQL-backed service.UserRepository, service.ProfileRepository, and service.AccountRepository.
 type UserStore struct {
 	db *sql.DB
 }
@@ -26,16 +27,36 @@ func NewUserStore(db *sql.DB) *UserStore {
 var (
 	_ service.UserRepository    = (*UserStore)(nil)
 	_ service.ProfileRepository = (*UserStore)(nil)
+	_ service.AccountRepository = (*UserStore)(nil)
 )
+
+func scanUser(row *sql.Row) (domain.User, error) {
+	var u domain.User
+	var emailVerifiedAt sql.NullTime
+	var passwordChangedAt sql.NullTime
+	err := row.Scan(
+		&u.ID, &u.Email, &u.Username, &u.Bio, &u.PasswordHash, &u.DisplayName, &u.CreatedAt,
+		&emailVerifiedAt, &passwordChangedAt,
+	)
+	if err != nil {
+		return domain.User{}, err
+	}
+	if emailVerifiedAt.Valid {
+		t := emailVerifiedAt.Time
+		u.EmailVerifiedAt = &t
+	}
+	if passwordChangedAt.Valid {
+		t := passwordChangedAt.Time
+		u.PasswordChangedAt = &t
+	}
+	return u, nil
+}
 
 // ByEmail returns the user with the given (already normalized) email.
 func (s *UserStore) ByEmail(ctx context.Context, email string) (domain.User, error) {
-	const query = `SELECT id, email, username, bio, password_hash, display_name, created_at FROM users WHERE email = ?`
+	const query = `SELECT id, email, username, bio, password_hash, display_name, created_at, email_verified_at, password_changed_at FROM users WHERE email = ?`
 
-	var u domain.User
-	err := s.db.QueryRowContext(ctx, query, email).Scan(
-		&u.ID, &u.Email, &u.Username, &u.Bio, &u.PasswordHash, &u.DisplayName, &u.CreatedAt,
-	)
+	u, err := scanUser(s.db.QueryRowContext(ctx, query, email))
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.User{}, domain.ErrUserNotFound
 	}
@@ -47,12 +68,9 @@ func (s *UserStore) ByEmail(ctx context.Context, email string) (domain.User, err
 
 // ByID returns the user with the given id.
 func (s *UserStore) ByID(ctx context.Context, id int64) (domain.User, error) {
-	const query = `SELECT id, email, username, bio, password_hash, display_name, created_at FROM users WHERE id = ?`
+	const query = `SELECT id, email, username, bio, password_hash, display_name, created_at, email_verified_at, password_changed_at FROM users WHERE id = ?`
 
-	var u domain.User
-	err := s.db.QueryRowContext(ctx, query, id).Scan(
-		&u.ID, &u.Email, &u.Username, &u.Bio, &u.PasswordHash, &u.DisplayName, &u.CreatedAt,
-	)
+	u, err := scanUser(s.db.QueryRowContext(ctx, query, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.User{}, domain.ErrUserNotFound
 	}
@@ -64,13 +82,10 @@ func (s *UserStore) ByID(ctx context.Context, id int64) (domain.User, error) {
 
 // ByUsername returns the user with the given normalized lowercase username.
 func (s *UserStore) ByUsername(ctx context.Context, username string) (domain.User, error) {
-	const query = `SELECT id, email, username, bio, password_hash, display_name, created_at FROM users WHERE username = ?`
+	const query = `SELECT id, email, username, bio, password_hash, display_name, created_at, email_verified_at, password_changed_at FROM users WHERE username = ?`
 
 	normalized := domain.NormalizeUsername(username)
-	var u domain.User
-	err := s.db.QueryRowContext(ctx, query, normalized).Scan(
-		&u.ID, &u.Email, &u.Username, &u.Bio, &u.PasswordHash, &u.DisplayName, &u.CreatedAt,
-	)
+	u, err := scanUser(s.db.QueryRowContext(ctx, query, normalized))
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.User{}, domain.ErrUserNotFound
 	}
@@ -179,6 +194,46 @@ func (s *UserStore) ProfileStats(ctx context.Context, userID int64) (domain.Prof
 	}
 
 	return stats, nil
+}
+
+// MarkEmailVerified sets email_verified_at for userID.
+func (s *UserStore) MarkEmailVerified(ctx context.Context, userID int64, at time.Time) error {
+	const query = `UPDATE users SET email_verified_at = ? WHERE id = ?`
+	if _, err := s.db.ExecContext(ctx, query, at, userID); err != nil {
+		return fmt.Errorf("marking email verified for user %d: %w", userID, err)
+	}
+	return nil
+}
+
+// UpdatePassword updates password_hash and password_changed_at for userID.
+func (s *UserStore) UpdatePassword(ctx context.Context, userID int64, hash string, at time.Time) error {
+	const query = `UPDATE users SET password_hash = ?, password_changed_at = ? WHERE id = ?`
+	if _, err := s.db.ExecContext(ctx, query, hash, at, userID); err != nil {
+		return fmt.Errorf("updating password for user %d: %w", userID, err)
+	}
+	return nil
+}
+
+// UpdateEmail updates email and email_verified_at for userID, mapping duplicate key errors to domain.ErrEmailTaken.
+func (s *UserStore) UpdateEmail(ctx context.Context, userID int64, email string, verifiedAt time.Time) error {
+	const query = `UPDATE users SET email = ?, email_verified_at = ? WHERE id = ?`
+	_, err := s.db.ExecContext(ctx, query, email, verifiedAt, userID)
+	if dupErr := duplicateUserError(err); dupErr != nil {
+		return dupErr
+	}
+	if err != nil {
+		return fmt.Errorf("updating email for user %d: %w", userID, err)
+	}
+	return nil
+}
+
+// Delete removes the user account with userID.
+func (s *UserStore) Delete(ctx context.Context, userID int64) error {
+	const query = `DELETE FROM users WHERE id = ?`
+	if _, err := s.db.ExecContext(ctx, query, userID); err != nil {
+		return fmt.Errorf("deleting user %d: %w", userID, err)
+	}
+	return nil
 }
 
 func isDuplicate(err error) bool {

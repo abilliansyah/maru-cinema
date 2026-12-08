@@ -113,3 +113,32 @@ type PlaybackSigner interface {
 type Clock interface {
 	Now() time.Time
 }
+
+// SessionRepository persists authenticated user sessions.
+type SessionRepository interface {
+	Create(ctx context.Context, s domain.Session) (domain.Session, error)
+	ByTokenHash(ctx context.Context, hash []byte) (domain.Session, error) // ErrSessionNotFound
+	Touch(ctx context.Context, id int64, lastSeen, expires time.Time) error
+	ListByUser(ctx context.Context, userID int64, now time.Time) ([]domain.Session, error) // expires_at > now, ORDER BY last_seen_at DESC
+	Delete(ctx context.Context, userID, id int64) error                                    // WHERE id=? AND user_id=?; 0 rows → ErrSessionNotFound
+	DeleteAllForUser(ctx context.Context, userID, exceptID int64) error                    // exceptID 0 = delete all
+	DeleteExpired(ctx context.Context, now time.Time) (int64, error)
+}
+
+// EmailTokenRepository persists single-use hashed tokens for email verification, password reset, and email change.
+type EmailTokenRepository interface {
+	Create(ctx context.Context, t domain.EmailToken) error // in one tx: UPDATE used_at=t.CreatedAt for unused rows of same user+purpose, then INSERT
+	Consume(ctx context.Context, hash []byte, purpose domain.EmailTokenPurpose, now time.Time) (domain.EmailToken, error) // atomic UPDATE ... WHERE used_at IS NULL AND expires_at > now; 0 rows → ErrTokenInvalid; then SELECT
+	LatestCreatedAt(ctx context.Context, userID int64, purpose domain.EmailTokenPurpose) (time.Time, bool, error)
+	DeleteExpired(ctx context.Context, now time.Time) (int64, error)
+}
+
+// AccountRepository persists account security and lifecycle mutations.
+type AccountRepository interface {
+	ByID(ctx context.Context, id int64) (domain.User, error)
+	ByEmail(ctx context.Context, email string) (domain.User, error)
+	MarkEmailVerified(ctx context.Context, userID int64, at time.Time) error
+	UpdatePassword(ctx context.Context, userID int64, hash string, at time.Time) error
+	UpdateEmail(ctx context.Context, userID int64, email string, verifiedAt time.Time) error // duplicate → domain.ErrEmailTaken
+	Delete(ctx context.Context, userID int64) error
+}
