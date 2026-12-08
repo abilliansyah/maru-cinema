@@ -20,6 +20,8 @@ import (
 	"github.com/abilliansyah/film-api/internal/domain"
 	"github.com/abilliansyah/film-api/internal/handler"
 	"github.com/abilliansyah/film-api/internal/idlix"
+	"github.com/abilliansyah/film-api/internal/mail"
+	"github.com/abilliansyah/film-api/internal/middleware"
 	"github.com/abilliansyah/film-api/internal/repository"
 	"github.com/abilliansyah/film-api/internal/router"
 	"github.com/abilliansyah/film-api/internal/service"
@@ -74,11 +76,19 @@ func run() error {
 	listStore := repository.NewListStore(db)
 
 	hasher := auth.NewBcryptHasher(bcrypt.DefaultCost)
-	tokens := auth.NewJWTIssuer(cfg.JWTSecret, 24*time.Hour)
 	clock := &realClock{}
 
 	// 5. Build application services
-	authSvc := service.NewAuthService(users, hasher, tokens, clock)
+	sessionSvc := service.NewSessionService(repository.NewSessionStore(db), clock)
+	mailer := mail.NewSMTPMailer(mail.Config{
+		Host:     cfg.SMTPHost,
+		Port:     cfg.SMTPPort,
+		Username: cfg.SMTPUser,
+		Password: cfg.SMTPPass,
+		From:     cfg.MailFrom,
+	})
+	accountSvc := service.NewAccountService(users, repository.NewEmailTokenStore(db), sessionSvc, hasher, mailer, cfg.AppBaseURL, clock)
+	authSvc := service.NewAuthService(users, hasher, sessionSvc, accountSvc, clock)
 	catalogSvc := service.NewCatalogService(films)
 	seriesSvc := service.NewSeriesService(seriesRepo, seriesFetcher)
 	playbackSvc := service.NewPlaybackService(films, signer)
@@ -89,7 +99,8 @@ func run() error {
 	listSvc := service.NewListService(listStore, films, seriesRepo, users)
 
 	// 6. Build HTTP handlers
-	authHandler := handler.NewAuthHandler(authSvc)
+	authHandler := handler.NewAuthHandler(authSvc, accountSvc, cfg.CookieSecure)
+	accountHandler := handler.NewAccountHandler(accountSvc, sessionSvc, cfg.CookieSecure)
 	catalogHandler := handler.NewCatalogHandler(catalogSvc)
 	seriesHandler := handler.NewSeriesHandler(seriesSvc, epResolver)
 	playbackHandler := handler.NewPlaybackHandler(playbackSvc)
@@ -102,6 +113,7 @@ func run() error {
 
 	syncCtx, syncCancel := context.WithCancel(context.Background())
 	defer syncCancel()
+	startAuthCleanupLoop(syncCtx, sessionSvc, accountSvc)
 	catalogSyncer := idlix.NewCatalogSyncer(db, mirrorMgr, time.Duration(cfg.SyncIntervalHours)*time.Hour)
 	if cfg.SyncIntervalHours > 0 {
 		catalogSyncer.Start(syncCtx)
@@ -114,6 +126,7 @@ func run() error {
 		Catalog:        catalogHandler,
 		Series:         seriesHandler,
 		Auth:           authHandler,
+		Account:        accountHandler,
 		Watchlist:      watchlistHandler,
 		History:        historyHandler,
 		Playback:       playbackHandler,
@@ -123,7 +136,8 @@ func run() error {
 		Admin:          adminHandler,
 		AdminKey:       cfg.AdminKey,
 		DB:             db,
-		Tokens:         tokens,
+		Sessions:       &sessionVerifierAdapter{sessions: sessionSvc},
+		SecureCookie:   cfg.CookieSecure,
 		AllowedOrigins: cfg.AllowedOrigins,
 	})
 
@@ -277,4 +291,55 @@ func (a *mirrorStoreAdapter) SetActiveMirrorDB(ctx context.Context, url string) 
 
 func (a *mirrorStoreAdapter) DeleteMirrorDB(ctx context.Context, url string) error {
 	return a.store.Delete(ctx, url)
+}
+
+// sessionVerifierAdapter adapts service.SessionService to middleware.SessionVerifier.
+type sessionVerifierAdapter struct {
+	sessions *service.SessionService
+}
+
+func (a *sessionVerifierAdapter) VerifySession(ctx context.Context, raw string) (middleware.VerifiedSession, error) {
+	sess, extended, err := a.sessions.Verify(ctx, raw)
+	if err != nil {
+		return middleware.VerifiedSession{}, err
+	}
+	return middleware.VerifiedSession{
+		UserID:     sess.UserID,
+		SessionID:  sess.ID,
+		ExpiresAt:  sess.ExpiresAt,
+		Persistent: sess.Persistent,
+		Extended:   extended,
+	}, nil
+}
+
+// startAuthCleanupLoop deletes expired sessions and email tokens at startup and every 6 hours.
+func startAuthCleanupLoop(ctx context.Context, sessions *service.SessionService, account *service.AccountService) {
+	runCleanup := func() {
+		cleanCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+
+		sessionsDeleted, err := sessions.Cleanup(cleanCtx)
+		if err != nil {
+			slog.Warn("expired sessions cleanup failed", "error", err)
+		}
+		tokensDeleted, err := account.CleanupTokens(cleanCtx)
+		if err != nil {
+			slog.Warn("expired email tokens cleanup failed", "error", err)
+		}
+		slog.Info("auth cleanup completed", "sessions_deleted", sessionsDeleted, "tokens_deleted", tokensDeleted)
+	}
+
+	go func() {
+		runCleanup()
+		ticker := time.NewTicker(6 * time.Hour)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				runCleanup()
+			}
+		}
+	}()
 }
