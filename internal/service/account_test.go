@@ -384,6 +384,34 @@ func TestAccount_ForgotPassword_UnknownEmail(t *testing.T) {
 	}
 }
 
+func TestAccount_ForgotPassword_Cooldown(t *testing.T) {
+	now := time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)
+	verified := now.Add(-24 * time.Hour)
+	user := domain.User{ID: 1, Email: "alice@example.com", Username: "alice", DisplayName: "Alice", EmailVerifiedAt: &verified}
+	svc, _, tokRepo, _, mailer := newTestAccountHarness(now, user)
+
+	// Seed a reset token created 30 seconds ago (< 60s cooldown).
+	if err := tokRepo.Create(context.Background(), domain.EmailToken{
+		UserID:    1,
+		Purpose:   domain.PurposeResetPassword,
+		TokenHash: []byte("previous-reset-hash"),
+		CreatedAt: now.Add(-30 * time.Second),
+		ExpiresAt: now.Add(service.ResetPasswordTTL),
+	}); err != nil {
+		t.Fatalf("seed token: %v", err)
+	}
+
+	if err := svc.ForgotPassword(context.Background(), "alice@example.com"); err != nil {
+		t.Fatalf("ForgotPassword err = %v, want nil", err)
+	}
+	if len(tokRepo.tokens) != 1 {
+		t.Fatalf("tokens count = %d, want 1 (no new token created)", len(tokRepo.tokens))
+	}
+	if len(mailer.resetCalls) != 0 {
+		t.Fatalf("resetCalls = %d, want 0", len(mailer.resetCalls))
+	}
+}
+
 func TestAccount_ResetPassword_RevokesAllSessions(t *testing.T) {
 	now := time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)
 	verified := now.Add(-24 * time.Hour)

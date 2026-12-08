@@ -32,9 +32,15 @@ services:
     environment:
       ADDR: ":8080"
       MYSQL_DSN: "${MYSQL_USER:-maru}:${MYSQL_PASSWORD:-marupassword}@tcp(mysql:3306)/${MYSQL_DATABASE:-film_db}?parseTime=true&charset=utf8mb4"
-      JWT_SECRET: "${JWT_SECRET:?JWT_SECRET is required}"
       ADMIN_KEY: "${ADMIN_KEY:?ADMIN_KEY is required}"
       ALLOWED_ORIGINS: "${ALLOWED_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}"
+      SMTP_HOST: "${SMTP_HOST:-localhost}"
+      SMTP_PORT: "${SMTP_PORT:-1025}"
+      SMTP_USER: "${SMTP_USER:-}"
+      SMTP_PASS: "${SMTP_PASS:-}"
+      MAIL_FROM: "${MAIL_FROM:-MARU Cinema <no-reply@maru.local>}"
+      APP_BASE_URL: "${APP_BASE_URL:-http://localhost:3000}"
+      COOKIE_SECURE: "${COOKIE_SECURE:-false}"
     depends_on:
       mysql:
         condition: service_healthy
@@ -45,12 +51,14 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+      args:
+        API_BASE_URL: "http://backend:8080"
     container_name: maru-frontend
     restart: unless-stopped
     ports:
       - "3000:3000"
     environment:
-      NEXT_PUBLIC_API_URL: "http://backend:8080"
+      API_BASE_URL: "http://backend:8080"
     depends_on:
       - backend
     networks:

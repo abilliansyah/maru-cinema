@@ -111,7 +111,8 @@ func (s *AccountService) VerifyEmail(ctx context.Context, raw string) error {
 }
 
 // ForgotPassword sends a password-reset link if email belongs to a verified account.
-// Unknown or unverified accounts return nil without sending mail to prevent account enumeration.
+// Unknown, unverified, or recently-emailed accounts (within ResendCooldown) return nil
+// without sending mail to prevent account enumeration and inbox flooding.
 func (s *AccountService) ForgotPassword(ctx context.Context, email string) error {
 	norm := domain.NormalizeEmail(email)
 	if norm == "" {
@@ -129,11 +130,19 @@ func (s *AccountService) ForgotPassword(ctx context.Context, email string) error
 		return nil
 	}
 
-	raw, hash, err := newSecret()
+	lastAt, ok, err := s.tokens.LatestCreatedAt(ctx, u.ID, domain.PurposeResetPassword)
 	if err != nil {
 		return err
 	}
 	now := s.now.Now()
+	if ok && now.Sub(lastAt) < ResendCooldown {
+		return nil
+	}
+
+	raw, hash, err := newSecret()
+	if err != nil {
+		return err
+	}
 	tok := domain.EmailToken{
 		UserID:    u.ID,
 		Purpose:   domain.PurposeResetPassword,
