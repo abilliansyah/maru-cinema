@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { User, ShieldCheck, Devices, Warning } from '@phosphor-icons/react';
 import Navbar from '@/components/Navbar';
@@ -50,9 +50,10 @@ export default function PengaturanPage() {
   const router = useRouter();
   const { isAuthenticated, loading } = useAuth();
   const [sessionsRefreshTrigger, setSessionsRefreshTrigger] = useState(0);
+  const skipRedirectRef = useRef(false);
 
   useEffect(() => {
-    if (!loading && !isAuthenticated) {
+    if (!loading && !isAuthenticated && !skipRedirectRef.current) {
       router.replace('/login?redirect=/pengaturan');
     }
   }, [loading, isAuthenticated, router]);
@@ -104,7 +105,11 @@ export default function PengaturanPage() {
                 onPasswordChanged={() => setSessionsRefreshTrigger((n) => n + 1)}
               />
               <SessionsSection refreshTrigger={sessionsRefreshTrigger} />
-              <DangerZoneSection />
+              <DangerZoneSection
+                onAccountDeleted={() => {
+                  skipRedirectRef.current = true;
+                }}
+              />
             </div>
           </div>
         </div>

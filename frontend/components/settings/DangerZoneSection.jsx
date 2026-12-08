@@ -7,7 +7,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { account } from '@/lib/api';
 import { translateAuthError } from '@/lib/authMessages';
 
-export default function DangerZoneSection() {
+export default function DangerZoneSection({ onAccountDeleted }) {
   const router = useRouter();
   const { user, logout } = useAuth();
 
@@ -27,6 +27,9 @@ export default function DangerZoneSection() {
       setDeleting(true);
       setError(null);
       await account.deleteAccount(password, confirmUsername.trim());
+      if (typeof onAccountDeleted === 'function') {
+        onAccountDeleted();
+      }
       await logout();
       router.push('/');
     } catch (err) {
