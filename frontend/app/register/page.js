@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { EnvelopeSimple, Lock, User, Eye, EyeSlash, ArrowLeft } from '@phosphor-icons/react';
 import { useAuth } from '@/hooks/useAuth';
+import { translateAuthError } from '@/lib/authMessages';
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -51,7 +52,7 @@ export default function RegisterPage() {
       // Redirect to home after successful registration
       router.push('/');
     } catch (err) {
-      setError(err.message || 'Pendaftaran gagal. Silakan coba lagi.');
+      setError(translateAuthError(err));
     } finally {
       setLoading(false);
     }

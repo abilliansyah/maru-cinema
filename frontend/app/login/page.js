@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { EnvelopeSimple, Lock, Eye, EyeSlash, ArrowLeft } from '@phosphor-icons/react';
 import { useAuth } from '@/hooks/useAuth';
+import { translateAuthError } from '@/lib/authMessages';
 
 function LoginContent() {
   const router = useRouter();
@@ -13,6 +14,7 @@ function LoginContent() {
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [remember, setRemember] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -24,13 +26,13 @@ function LoginContent() {
       setLoading(true);
       setError(null);
 
-      await login(email, password);
+      await login(email, password, remember);
 
       // Redirect to intended page or home
       const redirect = searchParams.get('redirect') || '/';
       router.push(redirect);
     } catch (err) {
-      setError(err.message || 'Login gagal. Periksa email dan password Anda.');
+      setError(translateAuthError(err));
     } finally {
       setLoading(false);
     }
@@ -116,6 +118,29 @@ function LoginContent() {
               </div>
             </div>
 
+            {/* Remember me & Forgot password */}
+            <div className="flex items-center justify-between text-xs pt-0.5">
+              <label
+                htmlFor="remember"
+                className="inline-flex items-center gap-2 text-slate-400 hover:text-slate-300 cursor-pointer select-none"
+              >
+                <input
+                  type="checkbox"
+                  id="remember"
+                  checked={remember}
+                  onChange={(e) => setRemember(e.target.checked)}
+                  className="w-4 h-4 rounded border-white/[0.1] bg-[#0b0c0f] accent-[#e11d48] cursor-pointer"
+                />
+                <span>Ingat saya</span>
+              </label>
+              <Link
+                href="/lupa-password"
+                className="text-rose-400 hover:text-rose-300 font-medium transition-colors"
+              >
+                Lupa password?
+              </Link>
+            </div>
+
             {/* Submit */}
             <button
               type="submit"
@@ -159,8 +184,8 @@ export default function LoginPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-[#07080b] flex items-center justify-center p-4">
-          <div className="w-full max-w-sm h-96 bg-[#0c0d12] border border-white/[0.08] rounded-2xl animate-pulse" />
+        <div className="min-h-screen bg-[#0b0c0f] flex items-center justify-center p-4">
+          <div className="w-full max-w-sm h-96 bg-[#14181c] border border-white/[0.08] rounded-lg animate-pulse" />
         </div>
       }
     >
