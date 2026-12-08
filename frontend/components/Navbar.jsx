@@ -4,12 +4,13 @@ import { useState, useEffect, useRef } from 'react';
 import {
   MagnifyingGlass, List, ListBullets, X, FilmSlate,
   User, UserCircle, SignOut, BookmarkSimple, Television, CaretDown,
-  Star, ArrowRight,
+  Star, ArrowRight, GearSix,
 } from '@phosphor-icons/react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
 import { catalog, series as seriesApi, mergeSearchResults } from '@/lib/api';
+import EmailVerificationBanner from '@/components/EmailVerificationBanner';
 
 // Helper highlight matching text in title
 function highlightMatch(text, query) {
@@ -438,6 +439,14 @@ export default function Navbar() {
                       <BookmarkSimple weight="bold" className="w-4 h-4 text-zinc-400" />
                       Daftar Tonton
                     </Link>
+                    <Link
+                      href="/pengaturan"
+                      onClick={() => setIsUserMenuOpen(false)}
+                      className="flex items-center gap-2.5 px-4 py-3 text-sm text-zinc-200 hover:bg-white/[0.06] hover:text-white transition-colors"
+                    >
+                      <GearSix weight="bold" className="w-4 h-4 text-zinc-400" />
+                      Pengaturan
+                    </Link>
                     <hr className="border-white/[0.08]" />
                     <button
                       onClick={handleLogout}
@@ -515,6 +524,14 @@ export default function Navbar() {
                   <BookmarkSimple weight="bold" className="w-4 h-4" />
                   Daftar Tonton
                 </Link>
+                <Link
+                  href="/pengaturan"
+                  onClick={() => setIsMobileOpen(false)}
+                  className="flex items-center gap-2 px-3 py-2.5 rounded text-sm font-medium text-slate-300 hover:text-white hover:bg-white/[0.05] transition-colors"
+                >
+                  <GearSix weight="bold" className="w-4 h-4" />
+                  Pengaturan
+                </Link>
                 <button
                   onClick={() => { setIsMobileOpen(false); handleLogout(); }}
                   className="w-full flex items-center gap-2 px-3 py-2.5 rounded text-sm font-medium text-slate-300 hover:text-white hover:bg-white/[0.05] transition-colors text-left"
@@ -526,6 +543,8 @@ export default function Navbar() {
             )}
           </div>
         )}
+
+        <EmailVerificationBanner scrolled={scrolled} />
       </nav>
 
       {/* Overlay to close user menu */}
