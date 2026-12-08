@@ -30,11 +30,17 @@ function VerifikasiEmailContent() {
     (async () => {
       try {
         await auth.verifyEmail(token);
-        setStatus('success');
-        await refreshUser();
       } catch (err) {
         setStatus('error');
         setError(translateAuthError(err));
+        return;
+      }
+
+      setStatus('success');
+      try {
+        await refreshUser();
+      } catch {
+        // Non-fatal: email verification already succeeded on the server.
       }
     })();
   }, [token, refreshUser]);

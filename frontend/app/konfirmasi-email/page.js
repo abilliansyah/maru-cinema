@@ -30,11 +30,17 @@ function KonfirmasiEmailContent() {
     (async () => {
       try {
         await account.confirmEmailChange(token);
-        setStatus('success');
-        await refreshUser();
       } catch (err) {
         setStatus('error');
         setError(translateAuthError(err));
+        return;
+      }
+
+      setStatus('success');
+      try {
+        await refreshUser();
+      } catch {
+        // Non-fatal: email change confirmation already succeeded on the server.
       }
     })();
   }, [token, refreshUser]);
