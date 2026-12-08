@@ -19,13 +19,15 @@ var ErrInvalidCredentials = errors.New("invalid credentials")
 
 // User is a registered account.
 type User struct {
-	ID           int64
-	Email        string
-	Username     string
-	Bio          string
-	PasswordHash string // Never leaves the persistence boundary; never logged.
-	DisplayName  string
-	CreatedAt    time.Time
+	ID                int64
+	Email             string
+	Username          string
+	Bio               string
+	PasswordHash      string // Never leaves the persistence boundary; never logged.
+	DisplayName       string
+	EmailVerifiedAt   *time.Time
+	PasswordChangedAt *time.Time
+	CreatedAt         time.Time
 }
 
 // NormalizeEmail lowercases and trims an email so lookups are case-insensitive.
