@@ -3,13 +3,13 @@
  */
 
 export function validateEnv() {
-  const apiUrl = process.env.NEXT_PUBLIC_API_URL;
+  const apiUrl = process.env.API_BASE_URL;
   const tmdbKeys = process.env.TMDB_API_KEYS || process.env.TMDB_API_KEY;
 
   const warnings = [];
 
   if (!apiUrl && typeof window === 'undefined') {
-    warnings.push('NEXT_PUBLIC_API_URL is not set. Defaulting to http://localhost:8080');
+    warnings.push('API_BASE_URL is not set. Defaulting to http://localhost:8080');
   }
 
   if (!tmdbKeys && typeof window === 'undefined') {

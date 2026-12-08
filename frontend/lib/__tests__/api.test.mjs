@@ -1,12 +1,6 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { APIError, auth, catalog, watchlist, mergeSearchResults } from '../api.js';
-
-function makeJwt(payload) {
-  const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
-  const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
-  return `${header}.${body}.signature`;
-}
+import { APIError, auth, account, catalog, watchlist, mergeSearchResults } from '../api.js';
 
 describe('APIError', () => {
   it('creates an APIError instance with status and data', () => {
@@ -25,7 +19,7 @@ describe('APIError', () => {
   });
 });
 
-describe('auth.isAuthenticated and 401 handling', () => {
+describe('cookie-only auth client and 401 handling', () => {
   let originalWindow;
   let originalLocalStorage;
   let originalFetch;
@@ -60,24 +54,33 @@ describe('auth.isAuthenticated and 401 handling', () => {
     global.fetch = originalFetch;
   });
 
-  it('auth.isAuthenticated() returns false and clears auth_token when JWT exp is in the past', () => {
-    const expiredToken = makeJwt({ sub: 'user-1', exp: Math.floor(Date.now() / 1000) - 60 });
-    global.localStorage.setItem('auth_token', expiredToken);
+  it('fetchAPI uses /api base and never sends Authorization', async () => {
+    global.localStorage.setItem('auth_token', 'leftover-token');
+    let calledUrl;
+    let calledOptions;
+    global.fetch = async (url, options) => {
+      calledUrl = url;
+      calledOptions = options;
+      return {
+        ok: true,
+        status: 200,
+        headers: {
+          get: (name) => (name.toLowerCase() === 'content-type' ? 'application/json' : null),
+        },
+        json: async () => ({ id: 1, email: 'u@example.com', email_verified: true }),
+      };
+    };
 
-    assert.equal(auth.isAuthenticated(), false);
-    assert.equal(global.localStorage.getItem('auth_token'), null);
+    await auth.me();
+
+    assert.equal(calledUrl, '/api/auth/me');
+    assert.equal(calledOptions.credentials, 'include');
+    assert.equal(calledOptions.headers['Authorization'], undefined);
+    assert.equal(calledOptions.headers['authorization'], undefined);
+    assert.equal(auth.isAuthenticated, undefined);
   });
 
-  it('auth.isAuthenticated() returns true when JWT exp is in the future', () => {
-    const validToken = makeJwt({ sub: 'user-1', exp: Math.floor(Date.now() / 1000) + 3600 });
-    global.localStorage.setItem('auth_token', validToken);
-
-    assert.equal(auth.isAuthenticated(), true);
-    assert.equal(global.localStorage.getItem('auth_token'), validToken);
-  });
-
-  it('fetchAPI clears auth_token and dispatches auth:unauthorized on 401 for non-auth endpoints', async () => {
-    global.localStorage.setItem('auth_token', 'stale-token');
+  it('401 on non-auth endpoint dispatches auth:unauthorized', async () => {
     global.fetch = async () => ({
       ok: false,
       status: 401,
@@ -93,20 +96,18 @@ describe('auth.isAuthenticated and 401 handling', () => {
       return true;
     });
 
-    assert.equal(global.localStorage.getItem('auth_token'), null);
     assert.equal(dispatchedEvents.length, 1);
     assert.equal(dispatchedEvents[0].type, 'auth:unauthorized');
   });
 
-  it('auth.login() returning 401 does NOT clear auth_token or dispatch auth:unauthorized', async () => {
-    global.localStorage.setItem('auth_token', 'existing-token');
+  it('auth.login() returning 401 does NOT dispatch auth:unauthorized', async () => {
     global.fetch = async () => ({
       ok: false,
       status: 401,
       headers: {
         get: (name) => (name.toLowerCase() === 'content-type' ? 'application/json' : null),
       },
-      json: async () => ({ error: 'Invalid credentials' }),
+      json: async () => ({ error: 'invalid credentials' }),
     });
 
     await assert.rejects(() => auth.login('a@b.com', 'wrong'), (err) => {
@@ -115,8 +116,122 @@ describe('auth.isAuthenticated and 401 handling', () => {
       return true;
     });
 
-    assert.equal(global.localStorage.getItem('auth_token'), 'existing-token');
     assert.equal(dispatchedEvents.length, 0);
+  });
+
+  it('auth.login sends remember flag', async () => {
+    const calls = [];
+    global.fetch = async (url, options) => {
+      calls.push({ url, options });
+      return {
+        ok: true,
+        status: 200,
+        headers: {
+          get: (name) => (name.toLowerCase() === 'content-type' ? 'application/json' : null),
+        },
+        json: async () => ({ status: 'ok' }),
+      };
+    };
+
+    await auth.login('a@b.com', 'secret123', false);
+    assert.equal(calls[0].url, '/api/auth/login');
+    assert.deepEqual(JSON.parse(calls[0].options.body), {
+      email: 'a@b.com',
+      password: 'secret123',
+      remember: false,
+    });
+
+    await auth.login('a@b.com', 'secret123');
+    assert.deepEqual(JSON.parse(calls[1].options.body), {
+      email: 'a@b.com',
+      password: 'secret123',
+      remember: true,
+    });
+  });
+
+  it('auth and account endpoints call expected /api paths, methods, and payloads', async () => {
+    const calls = [];
+    global.fetch = async (url, options = {}) => {
+      calls.push({ url, options });
+      return {
+        ok: true,
+        status: 200,
+        headers: {
+          get: (name) => (name.toLowerCase() === 'content-type' ? 'application/json' : null),
+        },
+        json: async () => ({ status: 'ok' }),
+      };
+    };
+
+    await auth.register('a@b.com', 'secret123', 'Abil', false);
+    await auth.verifyEmail('tok-1');
+    await auth.resendVerification();
+    await auth.forgotPassword('a@b.com');
+    await auth.resetPassword('tok-2', 'newsecret123');
+    await account.changePassword('oldpass123', 'newpass123');
+    await account.requestEmailChange('pass1234', 'new@b.com');
+    await account.confirmEmailChange('tok-3');
+    await account.sessions();
+    await account.revokeSession(42);
+    await account.revokeOtherSessions();
+    await account.deleteAccount('pass1234', 'abil');
+
+    assert.equal(calls[0].url, '/api/auth/register');
+    assert.deepEqual(JSON.parse(calls[0].options.body), {
+      email: 'a@b.com',
+      password: 'secret123',
+      display_name: 'Abil',
+      remember: false,
+    });
+
+    assert.equal(calls[1].url, '/api/auth/verify-email');
+    assert.equal(calls[1].options.method, 'POST');
+    assert.deepEqual(JSON.parse(calls[1].options.body), { token: 'tok-1' });
+
+    assert.equal(calls[2].url, '/api/auth/verify-email/resend');
+    assert.equal(calls[2].options.method, 'POST');
+
+    assert.equal(calls[3].url, '/api/auth/forgot-password');
+    assert.equal(calls[3].options.method, 'POST');
+    assert.deepEqual(JSON.parse(calls[3].options.body), { email: 'a@b.com' });
+
+    assert.equal(calls[4].url, '/api/auth/reset-password');
+    assert.equal(calls[4].options.method, 'POST');
+    assert.deepEqual(JSON.parse(calls[4].options.body), { token: 'tok-2', new_password: 'newsecret123' });
+
+    assert.equal(calls[5].url, '/api/account/password');
+    assert.equal(calls[5].options.method, 'PUT');
+    assert.deepEqual(JSON.parse(calls[5].options.body), {
+      current_password: 'oldpass123',
+      new_password: 'newpass123',
+    });
+
+    assert.equal(calls[6].url, '/api/account/email');
+    assert.equal(calls[6].options.method, 'POST');
+    assert.deepEqual(JSON.parse(calls[6].options.body), {
+      password: 'pass1234',
+      new_email: 'new@b.com',
+    });
+
+    assert.equal(calls[7].url, '/api/account/email/confirm');
+    assert.equal(calls[7].options.method, 'POST');
+    assert.deepEqual(JSON.parse(calls[7].options.body), { token: 'tok-3' });
+
+    assert.equal(calls[8].url, '/api/account/sessions');
+    assert.equal(calls[8].options.method ?? 'GET', 'GET');
+
+    assert.equal(calls[9].url, '/api/account/sessions/42');
+    assert.equal(calls[9].options.method, 'DELETE');
+
+    assert.equal(calls[10].url, '/api/account/sessions');
+    assert.equal(calls[10].options.method, 'DELETE');
+
+    assert.equal(calls[11].url, '/api/account');
+    assert.equal(calls[11].options.method, 'DELETE');
+    assert.deepEqual(JSON.parse(calls[11].options.body), {
+      password: 'pass1234',
+      confirm_username: 'abil',
+    });
   });
 });
 
@@ -201,7 +316,7 @@ describe('watchlist series API', () => {
     };
 
     const res = await watchlist.listSeries();
-    assert.ok(calledUrl.endsWith('/watchlist/series'));
+    assert.equal(calledUrl, '/api/watchlist/series');
     assert.equal(res.length, 1);
     assert.equal(res[0].slug, 'breaking-bad');
   });
@@ -220,7 +335,7 @@ describe('watchlist series API', () => {
     };
 
     const res = await watchlist.addSeries('breaking-bad');
-    assert.ok(calledUrl.endsWith('/watchlist/series/breaking-bad'));
+    assert.equal(calledUrl, '/api/watchlist/series/breaking-bad');
     assert.equal(calledMethod, 'POST');
     assert.equal(res, null);
   });
@@ -239,7 +354,7 @@ describe('watchlist series API', () => {
     };
 
     const res = await watchlist.removeSeries('breaking-bad');
-    assert.ok(calledUrl.endsWith('/watchlist/series/breaking-bad'));
+    assert.equal(calledUrl, '/api/watchlist/series/breaking-bad');
     assert.equal(calledMethod, 'DELETE');
     assert.equal(res, null);
   });
@@ -269,8 +384,8 @@ describe('catalog API skip_total behavior', () => {
     };
 
     await catalog.list({ limit: 24, offset: 0, sort: 'recent' });
-    const parsed = new URL(calledUrl);
-    assert.equal(parsed.pathname, '/films');
+    const parsed = new URL(calledUrl, 'http://localhost');
+    assert.equal(parsed.pathname, '/api/films');
     assert.equal(parsed.searchParams.get('limit'), '24');
     assert.equal(parsed.searchParams.get('offset'), '0');
     assert.equal(parsed.searchParams.get('sort'), 'recent');
@@ -290,7 +405,8 @@ describe('catalog API skip_total behavior', () => {
     };
 
     await catalog.list({ limit: 20, offset: 0, skip_total: false });
-    const parsed = new URL(calledUrl);
+    const parsed = new URL(calledUrl, 'http://localhost');
+    assert.equal(parsed.pathname, '/api/films');
     assert.equal(parsed.searchParams.has('skip_total'), false);
   });
 
@@ -313,7 +429,8 @@ describe('catalog API skip_total behavior', () => {
     };
 
     const result = await catalog.listWithPagination({ limit: 24, page: 1 });
-    const parsed = new URL(calledUrl);
+    const parsed = new URL(calledUrl, 'http://localhost');
+    assert.equal(parsed.pathname, '/api/films');
     assert.equal(parsed.searchParams.has('skip_total'), false);
     assert.equal(result.total, 48);
     assert.equal(result.totalPages, 2);

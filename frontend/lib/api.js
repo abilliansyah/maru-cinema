@@ -3,7 +3,16 @@
  * Handles all communication with the Go backend API.
  */
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080';
+const API_BASE_URL = '/api';
+
+// One-time migration cleanup: remove any leftover JWT token from legacy localStorage auth.
+if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
+  try {
+    localStorage.removeItem('auth_token');
+  } catch {
+    // Ignore storage access errors in restricted browser contexts.
+  }
+}
 
 class APIError extends Error {
   constructor(message, status, data) {
@@ -15,36 +24,12 @@ class APIError extends Error {
 }
 
 /**
- * Safely checks whether a JWT token is expired based on its `exp` claim.
- * Returns false if the token is malformed or unparseable.
- */
-function isTokenExpired(token) {
-  try {
-    const parts = token.split('.');
-    if (parts.length !== 3) return false;
-    let base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
-    const pad = base64.length % 4;
-    if (pad) {
-      base64 += '='.repeat(4 - pad);
-    }
-    const jsonStr =
-      typeof atob === 'function'
-        ? atob(base64)
-        : Buffer.from(base64, 'base64').toString('utf8');
-    const payload = JSON.parse(jsonStr);
-    return typeof payload.exp === 'number' && payload.exp * 1000 <= Date.now();
-  } catch {
-    return false;
-  }
-}
-
-/**
  * Generic fetch wrapper with error handling.
  */
 async function fetchAPI(endpoint, options = {}) {
   const { includeHeaders = false, ...fetchOptions } = options;
   const url = `${API_BASE_URL}${endpoint}`;
-  
+
   const config = {
     credentials: 'include',
     ...fetchOptions,
@@ -54,21 +39,12 @@ async function fetchAPI(endpoint, options = {}) {
     },
   };
 
-  // Attach auth token if available
-  if (typeof window !== 'undefined') {
-    const token = localStorage.getItem('auth_token');
-    if (token && !config.headers['Authorization']) {
-      config.headers['Authorization'] = `Bearer ${token}`;
-    }
-  }
-
   try {
     const response = await fetch(url, config);
 
     const isAuthCredentialEndpoint =
       endpoint === '/auth/login' || endpoint === '/auth/register';
     if (typeof window !== 'undefined' && response.status === 401 && !isAuthCredentialEndpoint) {
-      localStorage.removeItem('auth_token');
       window.dispatchEvent(new Event('auth:unauthorized'));
     }
 
@@ -117,54 +93,113 @@ async function fetchAPI(endpoint, options = {}) {
  * Auth API
  */
 export const auth = {
-  async register(email, password, displayName) {
-    const data = await fetchAPI('/auth/register', {
+  async register(email, password, displayName, remember = true) {
+    return fetchAPI('/auth/register', {
       method: 'POST',
-      body: JSON.stringify({ email, password, display_name: displayName }),
+      body: JSON.stringify({ email, password, display_name: displayName, remember }),
     });
-    
-    if (data.token) {
-      localStorage.setItem('auth_token', data.token);
-    }
-    
-    return data;
   },
 
-  async login(email, password) {
-    const data = await fetchAPI('/auth/login', {
+  async login(email, password, remember = true) {
+    return fetchAPI('/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({ email, password, remember }),
     });
-    
-    if (data.token) {
-      localStorage.setItem('auth_token', data.token);
-    }
-    
-    return data;
   },
 
   async logout() {
     try {
       await fetchAPI('/auth/logout', { method: 'POST' });
     } catch (_) {}
-    if (typeof window !== 'undefined') {
-      localStorage.removeItem('auth_token');
-    }
   },
 
   async me() {
     return fetchAPI('/auth/me');
   },
 
-  isAuthenticated() {
-    if (typeof window === 'undefined') return false;
-    const token = localStorage.getItem('auth_token');
-    if (!token) return false;
-    if (isTokenExpired(token)) {
-      localStorage.removeItem('auth_token');
-      return false;
-    }
-    return true;
+  async verifyEmail(token) {
+    return fetchAPI('/auth/verify-email', {
+      method: 'POST',
+      body: JSON.stringify({ token }),
+    });
+  },
+
+  async resendVerification() {
+    return fetchAPI('/auth/verify-email/resend', {
+      method: 'POST',
+    });
+  },
+
+  async forgotPassword(email) {
+    return fetchAPI('/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    });
+  },
+
+  async resetPassword(token, newPassword) {
+    return fetchAPI('/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify({ token, new_password: newPassword }),
+    });
+  },
+};
+
+/**
+ * Account & Security API
+ */
+export const account = {
+  async changePassword(currentPassword, newPassword) {
+    return fetchAPI('/account/password', {
+      method: 'PUT',
+      body: JSON.stringify({
+        current_password: currentPassword,
+        new_password: newPassword,
+      }),
+    });
+  },
+
+  async requestEmailChange(password, newEmail) {
+    return fetchAPI('/account/email', {
+      method: 'POST',
+      body: JSON.stringify({
+        password,
+        new_email: newEmail,
+      }),
+    });
+  },
+
+  async confirmEmailChange(token) {
+    return fetchAPI('/account/email/confirm', {
+      method: 'POST',
+      body: JSON.stringify({ token }),
+    });
+  },
+
+  async sessions() {
+    return fetchAPI('/account/sessions');
+  },
+
+  async revokeSession(id) {
+    return fetchAPI(`/account/sessions/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  async revokeOtherSessions() {
+    return fetchAPI('/account/sessions', {
+      method: 'DELETE',
+    });
+  },
+
+  async deleteAccount(password, confirmUsername) {
+    return fetchAPI('/account', {
+      method: 'DELETE',
+      body: JSON.stringify({
+        password,
+        confirm_username: confirmUsername,
+      }),
+    });
   },
 };
 

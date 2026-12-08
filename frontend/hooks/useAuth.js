@@ -6,10 +6,11 @@ import { auth } from '@/lib/api';
 const AuthContext = createContext({
   user: null,
   isAuthenticated: false,
+  emailVerified: false,
   loading: true,
   login: async () => {},
   register: async () => {},
-  logout: () => {},
+  logout: async () => {},
   refreshUser: async () => null,
 });
 
@@ -17,25 +18,18 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  const refreshUser = useCallback(async (fallbackUser = null) => {
-    if (!auth.isAuthenticated()) {
-      setUser(null);
-      return null;
-    }
-
+  const refreshUser = useCallback(async () => {
     try {
       const profileData = await auth.me();
-      const hydrated = profileData?.user || profileData || fallbackUser || { authenticated: true };
+      const hydrated = profileData?.user || profileData || null;
       setUser(hydrated);
       return hydrated;
     } catch (err) {
-      if (err?.status === 401) {
-        setUser(null);
-        return null;
+      if (err?.status !== 401) {
+        console.error('Failed to refresh auth session:', err);
       }
-      const fallback = fallbackUser || { authenticated: true };
-      setUser((prev) => prev || fallback);
-      return fallback;
+      setUser(null);
+      return null;
     }
   }, []);
 
@@ -43,23 +37,20 @@ export function AuthProvider({ children }) {
     let active = true;
 
     async function hydrate() {
-      if (auth.isAuthenticated()) {
-        setUser((prev) => prev || { authenticated: true });
-        try {
-          const profileData = await auth.me();
-          if (!active) return;
-          setUser(profileData?.user || profileData || { authenticated: true });
-        } catch (err) {
-          if (!active) return;
-          if (err?.status === 401) {
-            setUser(null);
-          } else {
-            setUser((prev) => prev || { authenticated: true });
-          }
+      try {
+        const profileData = await auth.me();
+        if (!active) return;
+        setUser(profileData?.user || profileData || null);
+      } catch (err) {
+        if (!active) return;
+        if (err?.status !== 401) {
+          console.error('Failed to hydrate auth session:', err);
         }
-      }
-      if (active) {
-        setLoading(false);
+        setUser(null);
+      } finally {
+        if (active) {
+          setLoading(false);
+        }
       }
     }
 
@@ -76,30 +67,27 @@ export function AuthProvider({ children }) {
     };
   }, []);
 
-  const login = async (email, password) => {
-    const data = await auth.login(email, password);
-    const initialUser = data.user || { authenticated: true };
-    setUser(initialUser);
-    await refreshUser(initialUser);
+  const login = async (email, password, remember = true) => {
+    const data = await auth.login(email, password, remember);
+    await refreshUser();
     return data;
   };
 
-  const register = async (email, password, displayName) => {
-    const data = await auth.register(email, password, displayName);
-    const initialUser = data.user || { authenticated: true };
-    setUser(initialUser);
-    await refreshUser(initialUser);
+  const register = async (email, password, displayName, remember = true) => {
+    const data = await auth.register(email, password, displayName, remember);
+    await refreshUser();
     return data;
   };
 
-  const logout = () => {
-    auth.logout();
+  const logout = async () => {
+    await auth.logout();
     setUser(null);
   };
 
   const value = {
     user,
     isAuthenticated: !!user,
+    emailVerified: Boolean(user?.email_verified),
     loading,
     login,
     register,
