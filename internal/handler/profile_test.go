@@ -110,7 +110,7 @@ func TestProfileHandler(t *testing.T) {
 	h.PublicRoutes(publicRouter)
 
 	protectedRouter := chi.NewRouter()
-	protectedRouter.Use(middleware.RequireAuth(stubTokenVerifier{userID: 42}))
+	protectedRouter.Use(middleware.RequireAuth(stubTokenVerifier{userID: 42}, false))
 	h.ProtectedRoutes(protectedRouter)
 
 	t.Run("GET /users/{username} returns 200 without email or password_hash", func(t *testing.T) {
@@ -156,7 +156,7 @@ func TestProfileHandler(t *testing.T) {
 
 	t.Run("GET /auth/me returns current user without password_hash", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/auth/me", nil)
-		req.Header.Set("Authorization", "Bearer valid")
+		req.AddCookie(&http.Cookie{Name: middleware.SessionCookieName, Value: "valid"})
 		rec := httptest.NewRecorder()
 		protectedRouter.ServeHTTP(rec, req)
 
@@ -179,7 +179,7 @@ func TestProfileHandler(t *testing.T) {
 	t.Run("PATCH /profile/me updates profile and returns 200", func(t *testing.T) {
 		payload := `{"display_name":"New Cine","username":"new_cine","bio":"Updated bio"}`
 		req := httptest.NewRequest(http.MethodPatch, "/profile/me", bytes.NewBufferString(payload))
-		req.Header.Set("Authorization", "Bearer valid")
+		req.AddCookie(&http.Cookie{Name: middleware.SessionCookieName, Value: "valid"})
 		rec := httptest.NewRecorder()
 		protectedRouter.ServeHTTP(rec, req)
 
@@ -198,7 +198,7 @@ func TestProfileHandler(t *testing.T) {
 	t.Run("PATCH /profile/me invalid username returns 400", func(t *testing.T) {
 		payload := `{"display_name":"Cine","username":"x","bio":"ok"}`
 		req := httptest.NewRequest(http.MethodPatch, "/profile/me", bytes.NewBufferString(payload))
-		req.Header.Set("Authorization", "Bearer valid")
+		req.AddCookie(&http.Cookie{Name: middleware.SessionCookieName, Value: "valid"})
 		rec := httptest.NewRecorder()
 		protectedRouter.ServeHTTP(rec, req)
 
@@ -210,7 +210,7 @@ func TestProfileHandler(t *testing.T) {
 	t.Run("PATCH /profile/me bio too long returns 400", func(t *testing.T) {
 		payload := `{"display_name":"Cine","username":"new_cine","bio":"` + strings.Repeat("z", 301) + `"}`
 		req := httptest.NewRequest(http.MethodPatch, "/profile/me", bytes.NewBufferString(payload))
-		req.Header.Set("Authorization", "Bearer valid")
+		req.AddCookie(&http.Cookie{Name: middleware.SessionCookieName, Value: "valid"})
 		rec := httptest.NewRecorder()
 		protectedRouter.ServeHTTP(rec, req)
 
@@ -222,7 +222,7 @@ func TestProfileHandler(t *testing.T) {
 	t.Run("PATCH /profile/me taken username returns 409", func(t *testing.T) {
 		payload := `{"display_name":"Cine","username":"taken_user","bio":"ok"}`
 		req := httptest.NewRequest(http.MethodPatch, "/profile/me", bytes.NewBufferString(payload))
-		req.Header.Set("Authorization", "Bearer valid")
+		req.AddCookie(&http.Cookie{Name: middleware.SessionCookieName, Value: "valid"})
 		rec := httptest.NewRecorder()
 		protectedRouter.ServeHTTP(rec, req)
 

@@ -158,12 +158,12 @@ func TestWatchlistHandler_Series(t *testing.T) {
 	})
 
 	r := chi.NewRouter()
-	r.Use(middleware.RequireAuth(stubTokenVerifier{userID: 42}))
+	r.Use(middleware.RequireAuth(stubTokenVerifier{userID: 42}, false))
 	h.Routes(r)
 
 	t.Run("POST /watchlist/series/{slug} adds series and returns 204", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/watchlist/series/breaking-bad", nil)
-		req.Header.Set("Authorization", "Bearer valid")
+		req.AddCookie(&http.Cookie{Name: middleware.SessionCookieName, Value: "valid"})
 		rec := httptest.NewRecorder()
 		r.ServeHTTP(rec, req)
 
@@ -174,7 +174,7 @@ func TestWatchlistHandler_Series(t *testing.T) {
 
 	t.Run("POST /watchlist/series/{slug} duplicate returns 409", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/watchlist/series/breaking-bad", nil)
-		req.Header.Set("Authorization", "Bearer valid")
+		req.AddCookie(&http.Cookie{Name: middleware.SessionCookieName, Value: "valid"})
 		rec := httptest.NewRecorder()
 		r.ServeHTTP(rec, req)
 
@@ -185,7 +185,7 @@ func TestWatchlistHandler_Series(t *testing.T) {
 
 	t.Run("POST /watchlist/series/{slug} unknown series returns 404", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/watchlist/series/unknown", nil)
-		req.Header.Set("Authorization", "Bearer valid")
+		req.AddCookie(&http.Cookie{Name: middleware.SessionCookieName, Value: "valid"})
 		rec := httptest.NewRecorder()
 		r.ServeHTTP(rec, req)
 
@@ -196,7 +196,7 @@ func TestWatchlistHandler_Series(t *testing.T) {
 
 	t.Run("GET /watchlist/series returns saved series", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/watchlist/series", nil)
-		req.Header.Set("Authorization", "Bearer valid")
+		req.AddCookie(&http.Cookie{Name: middleware.SessionCookieName, Value: "valid"})
 		rec := httptest.NewRecorder()
 		r.ServeHTTP(rec, req)
 
@@ -214,7 +214,7 @@ func TestWatchlistHandler_Series(t *testing.T) {
 
 	t.Run("DELETE /watchlist/series/{slug} removes series and returns 204", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodDelete, "/watchlist/series/breaking-bad", nil)
-		req.Header.Set("Authorization", "Bearer valid")
+		req.AddCookie(&http.Cookie{Name: middleware.SessionCookieName, Value: "valid"})
 		rec := httptest.NewRecorder()
 		r.ServeHTTP(rec, req)
 
@@ -225,7 +225,7 @@ func TestWatchlistHandler_Series(t *testing.T) {
 
 	t.Run("DELETE /watchlist/series/{slug} when not in watchlist returns 404", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodDelete, "/watchlist/series/breaking-bad", nil)
-		req.Header.Set("Authorization", "Bearer valid")
+		req.AddCookie(&http.Cookie{Name: middleware.SessionCookieName, Value: "valid"})
 		rec := httptest.NewRecorder()
 		r.ServeHTTP(rec, req)
 

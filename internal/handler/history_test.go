@@ -40,8 +40,8 @@ type stubTokenVerifier struct {
 	userID int64
 }
 
-func (s stubTokenVerifier) Verify(token string) (int64, error) {
-	return s.userID, nil
+func (s stubTokenVerifier) VerifySession(_ context.Context, _ string) (middleware.VerifiedSession, error) {
+	return middleware.VerifiedSession{UserID: s.userID, SessionID: 1}, nil
 }
 
 func TestHistoryHandler(t *testing.T) {
@@ -68,11 +68,11 @@ func TestHistoryHandler(t *testing.T) {
 		}
 		h := NewHistoryHandler(service.NewHistoryService(repo))
 		r := chi.NewRouter()
-		r.Use(middleware.RequireAuth(stubTokenVerifier{userID: 42}))
+		r.Use(middleware.RequireAuth(stubTokenVerifier{userID: 42}, false))
 		h.Routes(r)
 
 		req := httptest.NewRequest(http.MethodGet, "/history?limit=12", nil)
-		req.Header.Set("Authorization", "Bearer valid-token")
+		req.AddCookie(&http.Cookie{Name: middleware.SessionCookieName, Value: "valid-token"})
 		rec := httptest.NewRecorder()
 		r.ServeHTTP(rec, req)
 
@@ -95,12 +95,12 @@ func TestHistoryHandler(t *testing.T) {
 		repo := &stubHistoryRepo{}
 		h := NewHistoryHandler(service.NewHistoryService(repo))
 		r := chi.NewRouter()
-		r.Use(middleware.RequireAuth(stubTokenVerifier{userID: 42}))
+		r.Use(middleware.RequireAuth(stubTokenVerifier{userID: 42}, false))
 		h.Routes(r)
 
 		body := `{"media_type":"film","media_slug":"matrix","title":"The Matrix","poster_url":"p.jpg","progress_seconds":300,"duration_seconds":7200}`
 		req := httptest.NewRequest(http.MethodPost, "/history", strings.NewReader(body))
-		req.Header.Set("Authorization", "Bearer valid-token")
+		req.AddCookie(&http.Cookie{Name: middleware.SessionCookieName, Value: "valid-token"})
 		req.Header.Set("Content-Type", "application/json")
 		rec := httptest.NewRecorder()
 		r.ServeHTTP(rec, req)
@@ -117,11 +117,11 @@ func TestHistoryHandler(t *testing.T) {
 		repo := &stubHistoryRepo{}
 		h := NewHistoryHandler(service.NewHistoryService(repo))
 		r := chi.NewRouter()
-		r.Use(middleware.RequireAuth(stubTokenVerifier{userID: 42}))
+		r.Use(middleware.RequireAuth(stubTokenVerifier{userID: 42}, false))
 		h.Routes(r)
 
 		req := httptest.NewRequest(http.MethodPost, "/history", strings.NewReader(`{"media_type":"invalid","media_slug":""}`))
-		req.Header.Set("Authorization", "Bearer valid-token")
+		req.AddCookie(&http.Cookie{Name: middleware.SessionCookieName, Value: "valid-token"})
 		req.Header.Set("Content-Type", "application/json")
 		rec := httptest.NewRecorder()
 		r.ServeHTTP(rec, req)
@@ -135,12 +135,12 @@ func TestHistoryHandler(t *testing.T) {
 		repo := &stubHistoryRepo{err: errors.New("mysql: connection refused")}
 		h := NewHistoryHandler(service.NewHistoryService(repo))
 		r := chi.NewRouter()
-		r.Use(middleware.RequireAuth(stubTokenVerifier{userID: 42}))
+		r.Use(middleware.RequireAuth(stubTokenVerifier{userID: 42}, false))
 		h.Routes(r)
 
 		body := `{"media_type":"film","media_slug":"matrix","title":"The Matrix","progress_seconds":10,"duration_seconds":100}`
 		req := httptest.NewRequest(http.MethodPost, "/history", strings.NewReader(body))
-		req.Header.Set("Authorization", "Bearer valid-token")
+		req.AddCookie(&http.Cookie{Name: middleware.SessionCookieName, Value: "valid-token"})
 		req.Header.Set("Content-Type", "application/json")
 		rec := httptest.NewRecorder()
 		r.ServeHTTP(rec, req)

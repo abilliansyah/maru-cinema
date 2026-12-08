@@ -4,49 +4,66 @@ package middleware
 import (
 	"context"
 	"net/http"
-	"strings"
+	"time"
 )
 
 type contextKey string
 
-const userIDKey contextKey = "userID"
+const (
+	userIDKey    contextKey = "userID"
+	sessionIDKey contextKey = "sessionID"
+)
 
-// TokenVerifier verifies an auth token and returns the owning user's ID.
-// Declared here, in the package that consumes it; the JWT adapter implements it.
-type TokenVerifier interface {
-	Verify(token string) (userID int64, err error)
+// VerifiedSession is the verified session identity returned by SessionVerifier.
+type VerifiedSession struct {
+	UserID     int64
+	SessionID  int64
+	ExpiresAt  time.Time
+	Persistent bool
+	Extended   bool
 }
 
-// RequireAuth rejects requests without a valid Bearer token or auth_token cookie,
-// and injects the user ID into the request context for downstream handlers.
-func RequireAuth(verifier TokenVerifier) func(http.Handler) http.Handler {
+// SessionVerifier verifies an opaque session token and returns the owning session metadata.
+type SessionVerifier interface {
+	VerifySession(ctx context.Context, raw string) (VerifiedSession, error)
+}
+
+// RequireAuth rejects requests without a valid maru_session cookie,
+// refreshes persistent extended sessions, and injects user and session IDs into context.
+func RequireAuth(v SessionVerifier, secureCookie bool) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			token, ok := extractToken(r)
+			raw, ok := SessionToken(r)
 			if !ok {
 				writeUnauthorized(w)
 				return
 			}
-			userID, err := verifier.Verify(token)
+			sess, err := v.VerifySession(r.Context(), raw)
 			if err != nil {
 				writeUnauthorized(w)
 				return
 			}
-			ctx := context.WithValue(r.Context(), userIDKey, userID)
+			if sess.Extended && sess.Persistent {
+				SetSessionCookie(w, raw, sess.ExpiresAt, sess.Persistent, secureCookie)
+			}
+			ctx := withSession(r.Context(), sess)
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
 }
 
-// OptionalAuth extracts and verifies a Bearer token or auth_token cookie when present,
-// injecting the user ID into the request context. Missing or invalid tokens are ignored
-// and the request proceeds anonymously (never returns 401).
-func OptionalAuth(verifier TokenVerifier) func(http.Handler) http.Handler {
+// OptionalAuth extracts and verifies the maru_session cookie when present,
+// injecting user and session IDs into the request context. Missing or invalid cookies
+// are ignored and the request proceeds anonymously (never returns 401).
+func OptionalAuth(v SessionVerifier, secureCookie bool) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if token, ok := extractToken(r); ok {
-				if userID, err := verifier.Verify(token); err == nil {
-					ctx := context.WithValue(r.Context(), userIDKey, userID)
+			if raw, ok := SessionToken(r); ok {
+				if sess, err := v.VerifySession(r.Context(), raw); err == nil {
+					if sess.Extended && sess.Persistent {
+						SetSessionCookie(w, raw, sess.ExpiresAt, sess.Persistent, secureCookie)
+					}
+					ctx := withSession(r.Context(), sess)
 					next.ServeHTTP(w, r.WithContext(ctx))
 					return
 				}
@@ -62,24 +79,16 @@ func UserID(ctx context.Context) (int64, bool) {
 	return userID, ok
 }
 
-func extractToken(r *http.Request) (string, bool) {
-	if token, ok := bearerToken(r); ok {
-		return token, true
-	}
-	if cookie, err := r.Cookie("auth_token"); err == nil && cookie.Value != "" {
-		return cookie.Value, true
-	}
-	return "", false
+// SessionID returns the authenticated session's ID from the request context.
+func SessionID(ctx context.Context) (int64, bool) {
+	sessionID, ok := ctx.Value(sessionIDKey).(int64)
+	return sessionID, ok
 }
 
-func bearerToken(r *http.Request) (string, bool) {
-	header := r.Header.Get("Authorization")
-	const prefix = "Bearer "
-	if !strings.HasPrefix(header, prefix) {
-		return "", false
-	}
-	token := strings.TrimSpace(strings.TrimPrefix(header, prefix))
-	return token, token != ""
+func withSession(ctx context.Context, sess VerifiedSession) context.Context {
+	ctx = context.WithValue(ctx, userIDKey, sess.UserID)
+	ctx = context.WithValue(ctx, sessionIDKey, sess.SessionID)
+	return ctx
 }
 
 func writeUnauthorized(w http.ResponseWriter) {

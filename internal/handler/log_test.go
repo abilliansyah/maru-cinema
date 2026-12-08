@@ -188,17 +188,17 @@ func TestLogHandler(t *testing.T) {
 	h := NewLogHandler(svc)
 
 	optRouter := chi.NewRouter()
-	optRouter.Use(middleware.OptionalAuth(stubTokenVerifier{userID: 42}))
+	optRouter.Use(middleware.OptionalAuth(stubTokenVerifier{userID: 42}, false))
 	h.OptionalAuthRoutes(optRouter)
 
 	protRouter := chi.NewRouter()
-	protRouter.Use(middleware.RequireAuth(stubTokenVerifier{userID: 42}))
+	protRouter.Use(middleware.RequireAuth(stubTokenVerifier{userID: 42}, false))
 	h.ProtectedRoutes(protRouter)
 
 	t.Run("PUT /logs/{type}/{slug} saves log and returns 200", func(t *testing.T) {
 		payload := `{"watched":true,"liked":true,"rating":4.5,"review_text":"Awesome","contains_spoiler":false,"watched_at":"2026-12-07"}`
 		req := httptest.NewRequest(http.MethodPut, "/logs/film/dune-part-two", bytes.NewBufferString(payload))
-		req.Header.Set("Authorization", "Bearer valid")
+		req.AddCookie(&http.Cookie{Name: middleware.SessionCookieName, Value: "valid"})
 		rec := httptest.NewRecorder()
 		protRouter.ServeHTTP(rec, req)
 
@@ -217,7 +217,7 @@ func TestLogHandler(t *testing.T) {
 	t.Run("PUT /logs/{type}/{slug} ghost row returns 204", func(t *testing.T) {
 		payload := `{"watched":false,"liked":false,"rating":null,"review_text":""}`
 		req := httptest.NewRequest(http.MethodPut, "/logs/film/dune-part-two", bytes.NewBufferString(payload))
-		req.Header.Set("Authorization", "Bearer valid")
+		req.AddCookie(&http.Cookie{Name: middleware.SessionCookieName, Value: "valid"})
 		rec := httptest.NewRecorder()
 		protRouter.ServeHTTP(rec, req)
 
@@ -229,7 +229,7 @@ func TestLogHandler(t *testing.T) {
 	t.Run("PUT /logs/{type}/{slug} unwatched with rating returns 400", func(t *testing.T) {
 		payload := `{"watched":false,"liked":false,"rating":4.0}`
 		req := httptest.NewRequest(http.MethodPut, "/logs/film/dune-part-two", bytes.NewBufferString(payload))
-		req.Header.Set("Authorization", "Bearer valid")
+		req.AddCookie(&http.Cookie{Name: middleware.SessionCookieName, Value: "valid"})
 		rec := httptest.NewRecorder()
 		protRouter.ServeHTTP(rec, req)
 
@@ -241,7 +241,7 @@ func TestLogHandler(t *testing.T) {
 	t.Run("PUT /logs/{type}/{slug} missing media returns 404", func(t *testing.T) {
 		payload := `{"watched":true}`
 		req := httptest.NewRequest(http.MethodPut, "/logs/film/unknown-slug", bytes.NewBufferString(payload))
-		req.Header.Set("Authorization", "Bearer valid")
+		req.AddCookie(&http.Cookie{Name: middleware.SessionCookieName, Value: "valid"})
 		rec := httptest.NewRecorder()
 		protRouter.ServeHTTP(rec, req)
 
@@ -252,7 +252,7 @@ func TestLogHandler(t *testing.T) {
 
 	t.Run("DELETE /logs/{type}/{slug} returns 204", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodDelete, "/logs/film/dune-part-two", nil)
-		req.Header.Set("Authorization", "Bearer valid")
+		req.AddCookie(&http.Cookie{Name: middleware.SessionCookieName, Value: "valid"})
 		rec := httptest.NewRecorder()
 		protRouter.ServeHTTP(rec, req)
 
@@ -309,7 +309,7 @@ func TestLogHandler(t *testing.T) {
 
 	t.Run("POST and DELETE /reviews/{logId}/like return liked and like_count", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/reviews/101/like", nil)
-		req.Header.Set("Authorization", "Bearer valid")
+		req.AddCookie(&http.Cookie{Name: middleware.SessionCookieName, Value: "valid"})
 		rec := httptest.NewRecorder()
 		protRouter.ServeHTTP(rec, req)
 		if rec.Code != http.StatusOK {
@@ -324,7 +324,7 @@ func TestLogHandler(t *testing.T) {
 		}
 
 		delReq := httptest.NewRequest(http.MethodDelete, "/reviews/101/like", nil)
-		delReq.Header.Set("Authorization", "Bearer valid")
+		delReq.AddCookie(&http.Cookie{Name: middleware.SessionCookieName, Value: "valid"})
 		delRec := httptest.NewRecorder()
 		protRouter.ServeHTTP(delRec, delReq)
 		if delRec.Code != http.StatusOK {
@@ -364,7 +364,7 @@ func TestLogHandler(t *testing.T) {
 		}
 
 		req3 := httptest.NewRequest(http.MethodGet, "/community/recent-reviews?limit=6", nil)
-		req3.Header.Set("Authorization", "Bearer valid")
+		req3.AddCookie(&http.Cookie{Name: middleware.SessionCookieName, Value: "valid"})
 		rec3 := httptest.NewRecorder()
 		optRouter.ServeHTTP(rec3, req3)
 		if rec3.Code != http.StatusOK {

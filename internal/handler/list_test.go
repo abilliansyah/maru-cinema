@@ -146,11 +146,11 @@ type mapTokenVerifier struct {
 	tokens map[string]int64
 }
 
-func (m mapTokenVerifier) Verify(token string) (int64, error) {
-	if id, ok := m.tokens[token]; ok {
-		return id, nil
+func (m mapTokenVerifier) VerifySession(_ context.Context, raw string) (middleware.VerifiedSession, error) {
+	if id, ok := m.tokens[raw]; ok {
+		return middleware.VerifiedSession{UserID: id, SessionID: id}, nil
 	}
-	return 0, domain.ErrInvalidCredentials
+	return middleware.VerifiedSession{}, domain.ErrInvalidCredentials
 }
 
 func TestListHandler(t *testing.T) {
@@ -174,11 +174,11 @@ func TestListHandler(t *testing.T) {
 
 	r := chi.NewRouter()
 	r.Group(func(opt chi.Router) {
-		opt.Use(middleware.OptionalAuth(verifier))
+		opt.Use(middleware.OptionalAuth(verifier, false))
 		h.OptionalAuthRoutes(opt)
 	})
 	r.Group(func(prot chi.Router) {
-		prot.Use(middleware.RequireAuth(verifier))
+		prot.Use(middleware.RequireAuth(verifier, false))
 		h.ProtectedRoutes(prot)
 	})
 
@@ -187,7 +187,7 @@ func TestListHandler(t *testing.T) {
 
 	t.Run("POST /lists creates public and private lists with 201", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/lists", bytes.NewBufferString(`{"title":"Top Sci-Fi","description":"My faves","is_public":true,"is_ranked":true}`))
-		req.Header.Set("Authorization", "Bearer alice-token")
+		req.AddCookie(&http.Cookie{Name: middleware.SessionCookieName, Value: "alice-token"})
 		rec := httptest.NewRecorder()
 		r.ServeHTTP(rec, req)
 		if rec.Code != http.StatusCreated {
@@ -200,7 +200,7 @@ func TestListHandler(t *testing.T) {
 		publicListID = created.ID
 
 		reqPriv := httptest.NewRequest(http.MethodPost, "/lists", bytes.NewBufferString(`{"title":"Secret","is_public":false}`))
-		reqPriv.Header.Set("Authorization", "Bearer alice-token")
+		reqPriv.AddCookie(&http.Cookie{Name: middleware.SessionCookieName, Value: "alice-token"})
 		recPriv := httptest.NewRecorder()
 		r.ServeHTTP(recPriv, reqPriv)
 		if recPriv.Code != http.StatusCreated {
@@ -213,7 +213,7 @@ func TestListHandler(t *testing.T) {
 
 	t.Run("GET /lists/me does not collide with /lists/{id} and returns both public & private", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/lists/me", nil)
-		req.Header.Set("Authorization", "Bearer alice-token")
+		req.AddCookie(&http.Cookie{Name: middleware.SessionCookieName, Value: "alice-token"})
 		rec := httptest.NewRecorder()
 		r.ServeHTTP(rec, req)
 		if rec.Code != http.StatusOK {
@@ -237,7 +237,7 @@ func TestListHandler(t *testing.T) {
 		}
 
 		reqBob := httptest.NewRequest(http.MethodGet, "/lists/2", nil)
-		reqBob.Header.Set("Authorization", "Bearer bob-token")
+		reqBob.AddCookie(&http.Cookie{Name: middleware.SessionCookieName, Value: "bob-token"})
 		recBob := httptest.NewRecorder()
 		r.ServeHTTP(recBob, reqBob)
 		if recBob.Code != http.StatusNotFound {
@@ -245,7 +245,7 @@ func TestListHandler(t *testing.T) {
 		}
 
 		reqAlice := httptest.NewRequest(http.MethodGet, "/lists/2", nil)
-		reqAlice.Header.Set("Authorization", "Bearer alice-token")
+		reqAlice.AddCookie(&http.Cookie{Name: middleware.SessionCookieName, Value: "alice-token"})
 		recAlice := httptest.NewRecorder()
 		r.ServeHTTP(recAlice, reqAlice)
 		if recAlice.Code != http.StatusOK {
@@ -256,7 +256,7 @@ func TestListHandler(t *testing.T) {
 
 	t.Run("PATCH /lists/{id} returns 403 for non-owner and 200 for owner", func(t *testing.T) {
 		reqBob := httptest.NewRequest(http.MethodPatch, "/lists/1", bytes.NewBufferString(`{"title":"Stolen"}`))
-		reqBob.Header.Set("Authorization", "Bearer bob-token")
+		reqBob.AddCookie(&http.Cookie{Name: middleware.SessionCookieName, Value: "bob-token"})
 		recBob := httptest.NewRecorder()
 		r.ServeHTTP(recBob, reqBob)
 		if recBob.Code != http.StatusForbidden {
@@ -264,7 +264,7 @@ func TestListHandler(t *testing.T) {
 		}
 
 		reqAlice := httptest.NewRequest(http.MethodPatch, "/lists/1", bytes.NewBufferString(`{"title":"Updated Sci-Fi"}`))
-		reqAlice.Header.Set("Authorization", "Bearer alice-token")
+		reqAlice.AddCookie(&http.Cookie{Name: middleware.SessionCookieName, Value: "alice-token"})
 		recAlice := httptest.NewRecorder()
 		r.ServeHTTP(recAlice, reqAlice)
 		if recAlice.Code != http.StatusOK {
@@ -275,7 +275,7 @@ func TestListHandler(t *testing.T) {
 
 	t.Run("POST /lists/{id}/items, PUT reorder, DELETE item, POST/DELETE like", func(t *testing.T) {
 		addReq := httptest.NewRequest(http.MethodPost, "/lists/1/items", bytes.NewBufferString(`{"media_type":"film","media_slug":"dune-part-two","note":"Essential"}`))
-		addReq.Header.Set("Authorization", "Bearer alice-token")
+		addReq.AddCookie(&http.Cookie{Name: middleware.SessionCookieName, Value: "alice-token"})
 		addRec := httptest.NewRecorder()
 		r.ServeHTTP(addRec, addReq)
 		if addRec.Code != http.StatusCreated {
@@ -283,7 +283,7 @@ func TestListHandler(t *testing.T) {
 		}
 
 		reorderReq := httptest.NewRequest(http.MethodPut, "/lists/1/reorder", bytes.NewBufferString(`[{"media_type":"film","media_slug":"dune-part-two"}]`))
-		reorderReq.Header.Set("Authorization", "Bearer alice-token")
+		reorderReq.AddCookie(&http.Cookie{Name: middleware.SessionCookieName, Value: "alice-token"})
 		reorderRec := httptest.NewRecorder()
 		r.ServeHTTP(reorderRec, reorderReq)
 		if reorderRec.Code != http.StatusNoContent {
@@ -291,7 +291,7 @@ func TestListHandler(t *testing.T) {
 		}
 
 		likeReq := httptest.NewRequest(http.MethodPost, "/lists/1/like", nil)
-		likeReq.Header.Set("Authorization", "Bearer bob-token")
+		likeReq.AddCookie(&http.Cookie{Name: middleware.SessionCookieName, Value: "bob-token"})
 		likeRec := httptest.NewRecorder()
 		r.ServeHTTP(likeRec, likeReq)
 		if likeRec.Code != http.StatusOK {
@@ -299,7 +299,7 @@ func TestListHandler(t *testing.T) {
 		}
 
 		unlikeReq := httptest.NewRequest(http.MethodDelete, "/lists/1/like", nil)
-		unlikeReq.Header.Set("Authorization", "Bearer bob-token")
+		unlikeReq.AddCookie(&http.Cookie{Name: middleware.SessionCookieName, Value: "bob-token"})
 		unlikeRec := httptest.NewRecorder()
 		r.ServeHTTP(unlikeRec, unlikeReq)
 		if unlikeRec.Code != http.StatusOK {
@@ -307,7 +307,7 @@ func TestListHandler(t *testing.T) {
 		}
 
 		delItemReq := httptest.NewRequest(http.MethodDelete, "/lists/1/items/film/dune-part-two", nil)
-		delItemReq.Header.Set("Authorization", "Bearer alice-token")
+		delItemReq.AddCookie(&http.Cookie{Name: middleware.SessionCookieName, Value: "alice-token"})
 		delItemRec := httptest.NewRecorder()
 		r.ServeHTTP(delItemRec, delItemReq)
 		if delItemRec.Code != http.StatusNoContent {
@@ -339,7 +339,7 @@ func TestListHandler(t *testing.T) {
 		}
 
 		reqAuth := httptest.NewRequest(http.MethodGet, "/community/popular-lists", nil)
-		reqAuth.Header.Set("Authorization", "Bearer alice-token")
+		reqAuth.AddCookie(&http.Cookie{Name: middleware.SessionCookieName, Value: "alice-token"})
 		recAuth := httptest.NewRecorder()
 		r.ServeHTTP(recAuth, reqAuth)
 		if recAuth.Code != http.StatusOK {
@@ -359,7 +359,7 @@ func TestListHandler(t *testing.T) {
 
 	t.Run("DELETE /lists/{id} returns 403 for non-owner and 204 for owner", func(t *testing.T) {
 		reqBob := httptest.NewRequest(http.MethodDelete, "/lists/1", nil)
-		reqBob.Header.Set("Authorization", "Bearer bob-token")
+		reqBob.AddCookie(&http.Cookie{Name: middleware.SessionCookieName, Value: "bob-token"})
 		recBob := httptest.NewRecorder()
 		r.ServeHTTP(recBob, reqBob)
 		if recBob.Code != http.StatusForbidden {
@@ -367,7 +367,7 @@ func TestListHandler(t *testing.T) {
 		}
 
 		reqAlice := httptest.NewRequest(http.MethodDelete, "/lists/1", nil)
-		reqAlice.Header.Set("Authorization", "Bearer alice-token")
+		reqAlice.AddCookie(&http.Cookie{Name: middleware.SessionCookieName, Value: "alice-token"})
 		recAlice := httptest.NewRecorder()
 		r.ServeHTTP(recAlice, reqAlice)
 		if recAlice.Code != http.StatusNoContent {
