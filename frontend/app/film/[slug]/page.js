@@ -233,7 +233,7 @@ export default function FilmDetailPage() {
 
           {/* ── Main 2-Column Editorial Layout (IDLIX × Letterboxd) ──── */}
           <div className="max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 pt-48 sm:pt-56 lg:pt-64 pb-10 relative z-10">
-            <div className="grid grid-cols-1 md:grid-cols-[220px_minmax(0,1fr)] gap-7 lg:gap-10 items-stretch">
+            <div className="grid grid-cols-1 md:grid-cols-[220px_minmax(0,1fr)] lg:grid-cols-[248px_minmax(0,1fr)] gap-7 lg:gap-10 items-stretch">
             {/* ── Col 1: Poster & Streaming CTAs ── */}
             <div className="flex flex-col gap-3 w-44 sm:w-52 md:w-full">
               <div className="relative aspect-[2/3] w-full rounded-md overflow-hidden bg-zinc-900 ring-1 ring-white/15 shadow-2xl shadow-black/70">
@@ -301,7 +301,7 @@ export default function FilmDetailPage() {
 
             {/* ── Col 2: Editorial Film Info ── */}
             <div className="min-w-0 flex flex-col gap-4">
-              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-zinc-400 font-medium">
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-zinc-300 font-medium [text-shadow:0_1px_8px_rgba(0,0,0,0.85)]">
                 <span className="uppercase tracking-[0.16em] text-zinc-300 font-semibold">
                   Film
                 </span>
@@ -344,13 +344,13 @@ export default function FilmDetailPage() {
               )}
 
               {tmdb?.tagline && (
-                <p className="italic font-serif text-zinc-400 text-sm sm:text-[15px] tracking-wide">
+                <p className="italic font-serif text-zinc-300 text-sm sm:text-[15px] tracking-wide [text-shadow:0_1px_8px_rgba(0,0,0,0.85)]">
                   {tmdb.tagline}
                 </p>
               )}
 
               {film.synopsis && (
-                <p className="text-zinc-300 text-[15px] leading-7 max-w-prose">
+                <p className="text-zinc-200 text-[15px] leading-7 max-w-prose [text-shadow:0_1px_8px_rgba(0,0,0,0.85)]">
                   {film.synopsis}
                 </p>
               )}
