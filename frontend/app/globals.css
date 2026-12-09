@@ -22,12 +22,52 @@
     --color-ring: #E11D48;
   }
 
+  html {
+    color-scheme: dark;
+  }
+
   * {
     @apply border-border;
   }
 
   body {
     @apply bg-[#0b0c0f] text-zinc-100;
+  }
+
+  /* Custom dark obsidian scrollbar (Chrome, Edge, Safari) */
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: #0b0c0f;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background-color: #252a33;
+    border-radius: 9999px;
+    border: 2px solid #0b0c0f;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: #3a414f;
+  }
+
+  ::-webkit-scrollbar-thumb:active {
+    background-color: #e11d48;
+  }
+
+  ::-webkit-scrollbar-corner {
+    background: #0b0c0f;
+  }
+
+  /* Firefox fallback */
+  @supports not selector(::-webkit-scrollbar) {
+    html {
+      scrollbar-width: thin;
+      scrollbar-color: #252a33 #0b0c0f;
+    }
   }
 }
 
