@@ -37,7 +37,7 @@ export function MaruWordmark({ className = 'h-6 w-auto' }) {
   return (
     <svg
       xmlns="http://www.w3.org/2000/svg"
-      viewBox="0 0 468 128"
+      viewBox="0 0 440 128"
       className={className}
       aria-hidden="true"
     >
@@ -63,7 +63,6 @@ export function MaruWordmark({ className = 'h-6 w-auto' }) {
         fill="#e11d48"
         d="M 338 20 L 370 20 L 370 25 L 360 27 L 360 72 A 22 22 0 0 0 404 72 L 404 27 L 394 25 L 394 20 L 426 20 L 426 25 L 416 27 L 416 72 A 34 34 0 0 1 348 72 L 348 27 L 338 25 Z"
       />
-      <path fill="#ffffff" d="M 447 92 L 454 99 L 447 106 L 440 99 Z" />
     </svg>
   );
 }
