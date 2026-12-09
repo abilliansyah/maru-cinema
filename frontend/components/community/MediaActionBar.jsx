@@ -289,7 +289,7 @@ export default function MediaActionBar({
           )}
         </div>
       ) : (
-        <div className="bg-[#14181c] border border-white/[0.08] rounded-lg overflow-hidden">
+        <div className="bg-[#14181c]/90 backdrop-blur-sm border border-white/[0.09] rounded-lg overflow-hidden">
           <div className="px-4 py-3 flex flex-wrap items-center gap-2.5">
             {/* 1. Ditonton toggle */}
             <button

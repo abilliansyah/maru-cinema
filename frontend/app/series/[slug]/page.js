@@ -552,33 +552,45 @@ export default function SeriesDetailPage() {
     <>
       <Navbar />
       <main className="min-h-screen bg-[#0b0c0f] pb-20">
-        {/* ── Widescreen Cinema Backdrop ───────────────────────────── */}
-        <div className="relative h-[46vh] min-h-[300px] max-h-[460px] w-full overflow-hidden bg-zinc-950">
-          {seriesData.backdrop_path ? (
-            <Image
-              src={seriesData.backdrop_path}
-              alt={seriesData.title}
-              fill
-              priority
-              className="object-cover object-center opacity-80"
-            />
-          ) : seriesData.poster_path ? (
-            <Image
-              src={seriesData.poster_path}
-              alt={seriesData.title}
-              fill
-              priority
-              className="object-cover object-center blur-md scale-110 opacity-30"
-            />
-          ) : null}
-          <div className="absolute inset-0 bg-gradient-to-t from-[#0b0c0f] via-[#0b0c0f]/35 to-[#0b0c0f]/20" />
-          <div className="absolute inset-0 bg-gradient-to-r from-[#0b0c0f]/75 via-transparent to-[#0b0c0f]/45" />
-          <div className="absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-[#0b0c0f]/60 to-transparent" />
-        </div>
+        {/* ── Full-Bleed Cinema Backdrop + 2-Column Editorial Hero ─── */}
+        <section className="relative w-full overflow-hidden bg-[#0b0c0f]">
+          {/* Backdrop spans full height down to the bottom of the review bar */}
+          <div className="absolute inset-0 pointer-events-none select-none">
+            {seriesData.backdrop_path ? (
+              <Image
+                src={seriesData.backdrop_path}
+                alt={seriesData.title}
+                fill
+                priority
+                className="object-cover object-[center_20%] opacity-75"
+              />
+            ) : seriesData.poster_path ? (
+              <Image
+                src={seriesData.poster_path}
+                alt={seriesData.title}
+                fill
+                priority
+                className="object-cover object-center blur-md scale-110 opacity-25"
+              />
+            ) : null}
 
-        {/* ── Main 2-Column Editorial Layout (IDLIX × Letterboxd) ──── */}
-        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8 relative z-10">
-          <div className="grid grid-cols-1 md:grid-cols-[220px_minmax(0,1fr)] gap-7 lg:gap-10 items-stretch">
+            {/* Top navbar scrim */}
+            <div className="absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-[#0b0c0f]/70 to-transparent" />
+            {/* Smooth vertical fade down to the bottom of the review bar */}
+            <div
+              className="absolute inset-0"
+              style={{
+                background:
+                  'linear-gradient(to bottom, rgba(11,12,15,0.12) 0%, rgba(11,12,15,0.42) 34%, rgba(11,12,15,0.86) 66%, #0b0c0f 100%)',
+              }}
+            />
+            {/* Subtle horizontal vignette */}
+            <div className="absolute inset-0 bg-gradient-to-r from-[#0b0c0f]/75 via-transparent to-[#0b0c0f]/45" />
+          </div>
+
+          {/* ── Main 2-Column Editorial Layout (IDLIX × Letterboxd) ──── */}
+          <div className="max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 pt-48 sm:pt-56 lg:pt-64 pb-10 relative z-10">
+            <div className="grid grid-cols-1 md:grid-cols-[220px_minmax(0,1fr)] gap-7 lg:gap-10 items-stretch">
             {/* ── Col 1: Poster & Streaming CTAs ── */}
             <div className="flex flex-col gap-3 w-44 sm:w-52 md:w-full">
               <div className="relative aspect-[2/3] w-full rounded-md overflow-hidden bg-zinc-900 ring-1 ring-white/15 shadow-2xl shadow-black/70">
@@ -703,7 +715,8 @@ export default function SeriesDetailPage() {
               </div>
             </div>
           </div>
-        </div>
+          </div>
+        </section>
 
         {/* Video Player Section */}
         {activeEpisode && (
