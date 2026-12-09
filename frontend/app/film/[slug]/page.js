@@ -196,7 +196,7 @@ export default function FilmDetailPage() {
       <Navbar />
       <main className="min-h-screen bg-[#0b0c0f]">
         {/* ── Widescreen Cinema Backdrop ───────────────────────────── */}
-        <div className="relative h-[48vh] min-h-[320px] max-h-[500px] w-full overflow-hidden bg-zinc-950">
+        <div className="relative h-[46vh] min-h-[300px] max-h-[460px] w-full overflow-hidden bg-zinc-950">
           {heroBackdrop ? (
             <Image
               src={heroBackdrop}
@@ -221,10 +221,10 @@ export default function FilmDetailPage() {
         </div>
 
         {/* ── Main 3-Column Editorial Layout (IDLIX × Letterboxd) ──── */}
-        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 relative z-10 pb-12">
-          <div className="grid grid-cols-1 md:grid-cols-[200px_minmax(0,1fr)] lg:grid-cols-[220px_minmax(0,1fr)_272px] gap-7 lg:gap-10 items-start">
+        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8 pb-12 relative z-10">
+          <div className="grid grid-cols-1 md:grid-cols-[200px_minmax(0,1fr)] lg:grid-cols-[220px_minmax(0,1fr)_268px] gap-7 lg:gap-9 items-start">
             {/* ── Col 1: Poster & Streaming CTAs ── */}
-            <div className="flex flex-col gap-3 w-44 sm:w-52 md:w-full -mt-20 sm:-mt-28 md:-mt-32">
+            <div className="flex flex-col gap-3 w-44 sm:w-52 md:w-full">
               <div className="relative aspect-[2/3] w-full rounded-md overflow-hidden bg-zinc-900 ring-1 ring-white/15 shadow-2xl shadow-black/70">
                 {posterSrc ? (
                   <Image
@@ -289,7 +289,7 @@ export default function FilmDetailPage() {
             </div>
 
             {/* ── Col 2: Editorial Film Info ── */}
-            <div className="min-w-0 flex flex-col gap-4 pt-2 md:pt-6">
+            <div className="min-w-0 flex flex-col gap-4">
               <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-zinc-400 font-medium">
                 <span className="uppercase tracking-[0.16em] text-zinc-300 font-semibold">
                   Film
@@ -359,7 +359,7 @@ export default function FilmDetailPage() {
             </div>
 
             {/* ── Col 3: Letterboxd Sidebar Action Panel ── */}
-            <div className="md:col-span-2 lg:col-span-1 pt-2 lg:pt-16 lg:self-end lg:w-full">
+            <div className="md:col-span-2 lg:col-span-1">
               <MediaActionBar
                 layout="sidebar"
                 mediaType="film"
