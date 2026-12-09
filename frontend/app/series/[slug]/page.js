@@ -577,8 +577,8 @@ export default function SeriesDetailPage() {
         </div>
 
         {/* ── Main 3-Column Editorial Layout (IDLIX × Letterboxd) ──── */}
-        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
-          <div className="grid grid-cols-1 md:grid-cols-[200px_minmax(0,1fr)] lg:grid-cols-[220px_minmax(0,1fr)_268px] gap-7 lg:gap-9 items-start">
+        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
+          <div className="grid grid-cols-1 md:grid-cols-[200px_minmax(0,1fr)] lg:grid-cols-[220px_minmax(0,1fr)_272px] gap-7 lg:gap-10 items-start">
             {/* ── Col 1: Poster & Streaming CTAs ── */}
             <div className="flex flex-col gap-3 w-44 sm:w-52 md:w-full -mt-20 sm:-mt-28 md:-mt-32">
               <div className="relative aspect-[2/3] w-full rounded-md overflow-hidden bg-zinc-900 ring-1 ring-white/15 shadow-2xl shadow-black/70">
@@ -687,7 +687,7 @@ export default function SeriesDetailPage() {
             </div>
 
             {/* ── Col 3: Letterboxd Sidebar Action Panel ── */}
-            <div className="md:col-span-2 lg:col-span-1 pt-2 lg:pt-6">
+            <div className="md:col-span-2 lg:col-span-1 pt-2 lg:pt-16 lg:self-end lg:w-full">
               <MediaActionBar
                 layout="sidebar"
                 mediaType="series"
