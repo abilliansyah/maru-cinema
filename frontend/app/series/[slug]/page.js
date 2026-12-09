@@ -576,9 +576,9 @@ export default function SeriesDetailPage() {
           <div className="absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-[#0b0c0f]/60 to-transparent" />
         </div>
 
-        {/* ── Main 3-Column Editorial Layout (IDLIX × Letterboxd) ──── */}
+        {/* ── Main 2-Column Editorial Layout (IDLIX × Letterboxd) ──── */}
         <div className="max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8 relative z-10">
-          <div className="grid grid-cols-1 md:grid-cols-[200px_minmax(0,1fr)] lg:grid-cols-[220px_minmax(0,1fr)_268px] gap-7 lg:gap-9 items-start">
+          <div className="grid grid-cols-1 md:grid-cols-[220px_minmax(0,1fr)] gap-7 lg:gap-10 items-stretch">
             {/* ── Col 1: Poster & Streaming CTAs ── */}
             <div className="flex flex-col gap-3 w-44 sm:w-52 md:w-full">
               <div className="relative aspect-[2/3] w-full rounded-md overflow-hidden bg-zinc-900 ring-1 ring-white/15 shadow-2xl shadow-black/70">
@@ -684,23 +684,23 @@ export default function SeriesDetailPage() {
                   ))}
                 </div>
               )}
-            </div>
 
-            {/* ── Col 3: Letterboxd Sidebar Action Panel ── */}
-            <div className="md:col-span-2 lg:col-span-1">
-              <MediaActionBar
-                layout="sidebar"
-                mediaType="series"
-                mediaSlug={seriesData.slug || slug}
-                title={seriesData.title}
-                posterUrl={seriesData.poster_path || seriesData.backdrop_path || null}
-                releaseYear={seriesData.first_air_year}
-                myLog={communityStats?.my_log || null}
-                stats={communityStats}
-                onLogUpdated={refreshCommunity}
-                logModalOpen={logModalOpen}
-                onLogModalOpenChange={setLogModalOpen}
-              />
+              {/* ── Landscape Action & Rating Bar ── */}
+              <div className="mt-auto pt-4">
+                <MediaActionBar
+                  layout="bar"
+                  mediaType="series"
+                  mediaSlug={seriesData.slug || slug}
+                  title={seriesData.title}
+                  posterUrl={seriesData.poster_path || seriesData.backdrop_path || null}
+                  releaseYear={seriesData.first_air_year}
+                  myLog={communityStats?.my_log || null}
+                  stats={communityStats}
+                  onLogUpdated={refreshCommunity}
+                  logModalOpen={logModalOpen}
+                  onLogModalOpenChange={setLogModalOpen}
+                />
+              </div>
             </div>
           </div>
         </div>

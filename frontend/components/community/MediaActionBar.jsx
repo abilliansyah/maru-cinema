@@ -289,94 +289,122 @@ export default function MediaActionBar({
           )}
         </div>
       ) : (
-        <div className="bg-[#14181c]/90 backdrop-blur-md border border-white/[0.08] rounded-xl px-4 py-3 flex flex-wrap items-center gap-3 shadow-lg shadow-black/40">
-          {/* 1. Ditonton toggle */}
-          <button
-            type="button"
-            onClick={handleToggleWatched}
-            disabled={busy}
-            aria-pressed={isWatched}
-            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all border ${
-              isWatched
-                ? 'bg-[#00e054]/15 border-[#00e054]/45 text-[#00e054]'
-                : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/[0.08] text-zinc-300 hover:text-white'
-            } disabled:opacity-50`}
-          >
-            <Eye
-              size={17}
-              weight={isWatched ? 'fill' : 'regular'}
-              className={isWatched ? 'text-[#00e054]' : 'text-zinc-400'}
-            />
-            <span>Ditonton</span>
-          </button>
-
-          {/* 2. Suka toggle */}
-          <button
-            type="button"
-            onClick={handleToggleLiked}
-            disabled={busy}
-            aria-pressed={isLiked}
-            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all border ${
-              isLiked
-                ? 'bg-[#e11d48]/15 border-[#e11d48]/45 text-[#fb7185]'
-                : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/[0.08] text-zinc-300 hover:text-white'
-            } disabled:opacity-50`}
-          >
-            <Heart
-              size={17}
-              weight={isLiked ? 'fill' : 'regular'}
-              className={isLiked ? 'text-[#e11d48]' : 'text-zinc-400'}
-            />
-            <span>Suka</span>
-          </button>
-
-          {/* Divider */}
-          <span
-            className="hidden sm:inline-block h-6 w-px bg-white/[0.08]"
-            aria-hidden="true"
-          />
-
-          {/* 3. Inline StarRating */}
-          <div
-            className={`inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-black/35 border border-white/[0.06] ${
-              busy ? 'opacity-50 pointer-events-none' : ''
-            }`}
-          >
-            <span className="text-[11px] font-medium text-zinc-400 hidden md:inline">
-              Nilai:
-            </span>
-            <StarRating
-              value={currentRating}
-              onChange={handleRate}
-              size={20}
-              showValue
-            />
-          </div>
-
-          {/* Spacer on wider screens */}
-          <div className="flex flex-wrap items-center gap-2.5 sm:ml-auto">
-            {/* 4. Tulis / Edit Review */}
+        <div className="bg-[#14181c] border border-white/[0.08] rounded-lg overflow-hidden">
+          <div className="px-4 py-3 flex flex-wrap items-center gap-2.5">
+            {/* 1. Ditonton toggle */}
             <button
               type="button"
-              onClick={handleOpenReviewModal}
+              onClick={handleToggleWatched}
               disabled={busy}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#e11d48]/15 hover:bg-[#e11d48]/25 border border-[#e11d48]/35 text-[#fb7185] hover:text-white text-xs sm:text-sm font-semibold transition-colors disabled:opacity-50"
+              aria-pressed={isWatched}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-medium transition-colors border ${
+                isWatched
+                  ? 'bg-[#00e054]/10 border-[#00e054]/40 text-[#00e054]'
+                  : 'bg-[#0b0c0f]/60 hover:bg-white/[0.06] border-white/[0.08] text-zinc-300 hover:text-white'
+              } disabled:opacity-50`}
             >
-              <NotePencil size={16} weight="bold" />
-              <span>{hasReview ? 'Edit Review' : 'Tulis Review'}</span>
+              <Eye
+                size={16}
+                weight={isWatched ? 'fill' : 'regular'}
+                aria-hidden="true"
+              />
+              <span>{isWatched ? 'Ditonton' : 'Tandai Tonton'}</span>
             </button>
 
-            {/* 5. + List */}
+            {/* 2. Suka toggle */}
             <button
               type="button"
-              onClick={handleOpenListModal}
+              onClick={handleToggleLiked}
               disabled={busy}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white/[0.05] hover:bg-white/[0.11] border border-white/[0.1] text-zinc-200 hover:text-white text-xs sm:text-sm font-semibold transition-colors disabled:opacity-50"
+              aria-pressed={isLiked}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-medium transition-colors border ${
+                isLiked
+                  ? 'bg-[#e11d48]/10 border-[#e11d48]/40 text-[#e11d48]'
+                  : 'bg-[#0b0c0f]/60 hover:bg-white/[0.06] border-white/[0.08] text-zinc-300 hover:text-white'
+              } disabled:opacity-50`}
             >
-              <ListPlus size={16} weight="bold" />
-              <span>+ List</span>
+              <Heart
+                size={16}
+                weight={isLiked ? 'fill' : 'regular'}
+                aria-hidden="true"
+              />
+              <span>{isLiked ? 'Disukai' : 'Suka'}</span>
             </button>
+
+            {/* Divider */}
+            <span
+              className="hidden sm:inline-block h-5 w-px bg-white/[0.08]"
+              aria-hidden="true"
+            />
+
+            {/* 3. Inline StarRating */}
+            <div
+              className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-md bg-[#0b0c0f]/60 border border-white/[0.06] ${
+                busy ? 'opacity-50 pointer-events-none' : ''
+              }`}
+            >
+              <span className="text-[11px] font-medium text-zinc-400 hidden sm:inline">
+                Rating:
+              </span>
+              <StarRating
+                value={currentRating}
+                onChange={handleRate}
+                size={20}
+                showValue
+              />
+            </div>
+
+            {/* Right-aligned Review & List CTAs */}
+            <div className="flex flex-wrap items-center gap-2 lg:ml-auto">
+              <button
+                type="button"
+                onClick={handleOpenReviewModal}
+                disabled={busy}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-white/[0.07] hover:bg-white/[0.12] border border-white/[0.1] text-white text-xs font-semibold transition-colors disabled:opacity-50"
+              >
+                <NotePencil size={15} weight="bold" aria-hidden="true" />
+                <span>{hasReview ? 'Edit Review' : 'Tulis Review'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleOpenListModal}
+                disabled={busy}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md bg-transparent hover:bg-white/[0.06] border border-white/[0.08] text-zinc-300 hover:text-white text-xs font-medium transition-colors disabled:opacity-50"
+              >
+                <ListPlus size={15} weight="regular" aria-hidden="true" />
+                <span>+ List</span>
+              </button>
+            </div>
           </div>
+
+          {stats && (
+            <div className="px-4 py-2 bg-[#0b0c0f]/45 border-t border-white/[0.06] flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400 tabular-nums">
+              <div className="flex items-center gap-4">
+                <span className="inline-flex items-center gap-1.5">
+                  <Eye size={13} weight="fill" className="text-[#00e054]" aria-hidden="true" />
+                  <span className="text-zinc-200 font-semibold">{stats.watched_count || 0}</span>
+                  <span>ditonton</span>
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <Heart size={13} weight="fill" className="text-[#e11d48]" aria-hidden="true" />
+                  <span className="text-zinc-200 font-semibold">{stats.liked_count || 0}</span>
+                  <span>suka</span>
+                </span>
+              </div>
+              <span
+                className={
+                  stats.rating_count > 0
+                    ? 'text-[#f59e0b] font-semibold'
+                    : 'text-zinc-500'
+                }
+              >
+                {stats.rating_count > 0
+                  ? `★ ${Number(stats.average_rating || 0).toFixed(1)} (${stats.rating_count} penilaian)`
+                  : 'Belum ada rating'}
+              </span>
+            </div>
+          )}
         </div>
       )}
 
