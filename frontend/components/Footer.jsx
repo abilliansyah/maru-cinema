@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import MaruLogo from '@/components/MaruLogo';
 import {
   InstagramLogo,
   TwitterLogo,
@@ -42,10 +43,12 @@ export default function Footer() {
 
           {/* Brand */}
           <div className="flex-shrink-0">
-            <Link href="/" className="group select-none">
-              <span className="font-cinematic text-2xl font-black tracking-[0.14em] text-white group-hover:text-rose-400 transition-colors">
-                MARU
-              </span>
+            <Link
+              href="/"
+              className="group select-none inline-flex items-center transition-opacity hover:opacity-90"
+              aria-label="MARU - Beranda"
+            >
+              <MaruLogo variant="lockup" size="md" />
             </Link>
             <p className="mt-3 text-slate-400 text-sm leading-relaxed max-w-xs">
               Platform streaming cinema generasi baru. Ribuan koleksi film dan serial TV terbaik dengan kualitas audio visual sinematik.

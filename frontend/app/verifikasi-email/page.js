@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
+import MaruLogo from '@/components/MaruLogo';
 import { ArrowLeft, CheckCircle, CircleNotch, WarningCircle } from '@phosphor-icons/react';
 import { auth } from '@/lib/api';
 import { translateAuthError } from '@/lib/authMessages';
@@ -52,10 +53,8 @@ function VerifikasiEmailContent() {
         <div className="bg-[#14181c] border border-white/[0.08] rounded-lg p-8">
           {/* MARU Logo */}
           <div className="flex justify-center mb-6">
-            <Link href="/" className="select-none">
-              <span className="font-cinematic text-3xl font-black text-white tracking-[0.14em] hover:text-rose-400 transition-colors">
-                MARU
-              </span>
+            <Link href="/" className="select-none inline-flex items-center transition-opacity hover:opacity-90" aria-label="MARU - Beranda">
+              <MaruLogo variant="lockup" size="lg" />
             </Link>
           </div>
 

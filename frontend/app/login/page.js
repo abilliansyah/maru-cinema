@@ -3,6 +3,7 @@
 import { Suspense, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
+import MaruLogo from '@/components/MaruLogo';
 import { EnvelopeSimple, Lock, Eye, EyeSlash, ArrowLeft } from '@phosphor-icons/react';
 import { useAuth } from '@/hooks/useAuth';
 import { translateAuthError } from '@/lib/authMessages';
@@ -45,10 +46,8 @@ function LoginContent() {
         <div className="bg-[#14181c] border border-white/[0.08] rounded-lg p-8">
           {/* MARU Logo */}
           <div className="flex justify-center mb-6">
-            <Link href="/" className="select-none">
-              <span className="font-cinematic text-3xl font-black text-white tracking-[0.14em] hover:text-rose-400 transition-colors">
-                MARU
-              </span>
+            <Link href="/" className="select-none inline-flex items-center transition-opacity hover:opacity-90" aria-label="MARU - Beranda">
+              <MaruLogo variant="lockup" size="lg" />
             </Link>
           </div>
 

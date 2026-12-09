@@ -11,6 +11,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
 import { catalog, series as seriesApi, mergeSearchResults } from '@/lib/api';
 import EmailVerificationBanner from '@/components/EmailVerificationBanner';
+import MaruLogo from '@/components/MaruLogo';
 
 // Helper highlight matching text in title
 function highlightMatch(text, query) {
@@ -188,15 +189,13 @@ export default function Navbar() {
           }`}
         >
 
-          {/* MARU Logo - Crisp Editorial Wordmark */}
+          {/* MARU Logo - Imperial Cinema Lockup */}
           <Link
             href="/"
-            className="group select-none flex-shrink-0"
+            className="group select-none flex-shrink-0 inline-flex items-center transition-opacity hover:opacity-90"
             aria-label="MARU - Beranda"
           >
-            <span className="font-cinematic text-2xl sm:text-3xl font-black tracking-[0.14em] text-white group-hover:text-rose-400 transition-colors">
-              MARU
-            </span>
+            <MaruLogo variant="lockup" size="md" />
           </Link>
 
           {/* Desktop Nav Links */}
