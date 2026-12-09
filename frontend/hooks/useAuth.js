@@ -67,20 +67,32 @@ export function AuthProvider({ children }) {
     };
   }, []);
 
+  const clearVerifyBannerDismissed = () => {
+    if (typeof window === 'undefined') return;
+    try {
+      sessionStorage.removeItem('maru_verify_banner_dismissed');
+    } catch {
+      // ignore storage errors
+    }
+  };
+
   const login = async (email, password, remember = true) => {
     const data = await auth.login(email, password, remember);
+    clearVerifyBannerDismissed();
     await refreshUser();
     return data;
   };
 
   const register = async (email, password, displayName, remember = true) => {
     const data = await auth.register(email, password, displayName, remember);
+    clearVerifyBannerDismissed();
     await refreshUser();
     return data;
   };
 
   const logout = async () => {
     await auth.logout();
+    clearVerifyBannerDismissed();
     setUser(null);
   };
 

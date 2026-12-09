@@ -181,19 +181,39 @@ export default function MediaActionBar({
   return (
     <div className="space-y-2">
       {isSidebar ? (
-        <div className="bg-[#14181c] border border-white/[0.08] rounded-lg overflow-hidden divide-y divide-white/[0.07]">
-          {/* Row 1: Ditonton & Suka */}
-          <div className="grid grid-cols-2 divide-x divide-white/[0.07]">
+        <div className="bg-[#14181c] border border-white/[0.08] rounded-lg p-4 space-y-4">
+          {/* Header: Title & Rating Summary */}
+          <div className="flex items-center justify-between gap-2 pb-3 border-b border-white/[0.07]">
+            <span className="text-[11px] uppercase tracking-[0.14em] text-zinc-400 font-semibold">
+              Aktivitas &amp; Penilaian
+            </span>
+            {stats && (
+              <span
+                className={`text-[11px] font-semibold tabular-nums ${
+                  stats.rating_count > 0 ? 'text-[#f59e0b]' : 'text-zinc-500 font-normal'
+                }`}
+              >
+                {stats.rating_count > 0
+                  ? `★ ${Number(stats.average_rating || 0).toFixed(1)} (${stats.rating_count})`
+                  : 'Belum ada rating'}
+              </span>
+            )}
+          </div>
+
+          {/* Row 1: Ditonton & Suka Tiles */}
+          <div className="grid grid-cols-2 gap-2.5">
             <button
               type="button"
               onClick={handleToggleWatched}
               disabled={busy}
               aria-pressed={isWatched}
-              className={`flex flex-col items-center justify-center gap-1.5 py-3.5 text-xs font-medium transition-colors hover:bg-white/[0.03] disabled:opacity-50 ${
-                isWatched ? 'text-[#00e054]' : 'text-zinc-400 hover:text-zinc-200'
+              className={`flex flex-col items-center justify-center gap-1.5 py-3 px-2.5 rounded-md border text-xs font-medium transition-colors disabled:opacity-50 ${
+                isWatched
+                  ? 'bg-[#00e054]/10 border-[#00e054]/40 text-[#00e054]'
+                  : 'bg-[#0b0c0f]/60 hover:bg-white/[0.05] border-white/[0.08] text-zinc-300 hover:text-white'
               }`}
             >
-              <Eye size={22} weight={isWatched ? 'fill' : 'regular'} />
+              <Eye size={20} weight={isWatched ? 'fill' : 'regular'} aria-hidden="true" />
               <span>{isWatched ? 'Ditonton' : 'Tandai Tonton'}</span>
             </button>
 
@@ -202,36 +222,42 @@ export default function MediaActionBar({
               onClick={handleToggleLiked}
               disabled={busy}
               aria-pressed={isLiked}
-              className={`flex flex-col items-center justify-center gap-1.5 py-3.5 text-xs font-medium transition-colors hover:bg-white/[0.03] disabled:opacity-50 ${
-                isLiked ? 'text-[#e11d48]' : 'text-zinc-400 hover:text-zinc-200'
+              className={`flex flex-col items-center justify-center gap-1.5 py-3 px-2.5 rounded-md border text-xs font-medium transition-colors disabled:opacity-50 ${
+                isLiked
+                  ? 'bg-[#e11d48]/10 border-[#e11d48]/40 text-[#e11d48]'
+                  : 'bg-[#0b0c0f]/60 hover:bg-white/[0.05] border-white/[0.08] text-zinc-300 hover:text-white'
               }`}
             >
-              <Heart size={22} weight={isLiked ? 'fill' : 'regular'} />
+              <Heart size={20} weight={isLiked ? 'fill' : 'regular'} aria-hidden="true" />
               <span>{isLiked ? 'Disukai' : 'Suka'}</span>
             </button>
           </div>
 
-          {/* Row 2: Rating */}
+          {/* Row 2: Rating Well */}
           <div
-            className={`px-4 py-3.5 flex flex-col items-center gap-2 ${
+            className={`bg-[#0b0c0f]/60 border border-white/[0.06] rounded-md px-3 py-3 flex flex-col items-center gap-2 ${
               busy ? 'opacity-50 pointer-events-none' : ''
             }`}
           >
-            <span className="text-[11px] uppercase tracking-[0.14em] text-zinc-400 font-medium">
+            <span
+              className={`text-[11px] uppercase tracking-[0.14em] font-medium ${
+                currentRating !== null ? 'text-[#f59e0b]' : 'text-zinc-400'
+              }`}
+            >
               {currentRating !== null ? `Rating-mu · ${currentRating.toFixed(1)}` : 'Beri Rating'}
             </span>
             <StarRating value={currentRating} onChange={handleRate} size={24} />
           </div>
 
-          {/* Row 3: Review & List */}
-          <div className="divide-y divide-white/[0.07]">
+          {/* Row 3: Review & List Actions */}
+          <div className="space-y-2">
             <button
               type="button"
               onClick={handleOpenReviewModal}
               disabled={busy}
-              className="w-full flex items-center justify-center gap-2 px-4 py-3 text-xs font-medium text-zinc-200 hover:text-white hover:bg-white/[0.04] transition-colors disabled:opacity-50"
+              className="w-full inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-md bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.1] text-white text-xs font-semibold transition-colors disabled:opacity-50"
             >
-              <NotePencil size={15} weight="regular" className="text-zinc-400" />
+              <NotePencil size={15} weight="bold" aria-hidden="true" />
               <span>{hasReview ? 'Edit Review & Log' : 'Tulis Review atau Log'}</span>
             </button>
 
@@ -239,28 +265,25 @@ export default function MediaActionBar({
               type="button"
               onClick={handleOpenListModal}
               disabled={busy}
-              className="w-full flex items-center justify-center gap-2 px-4 py-3 text-xs font-medium text-zinc-200 hover:text-white hover:bg-white/[0.04] transition-colors disabled:opacity-50"
+              className="w-full inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-md bg-transparent hover:bg-white/[0.05] border border-white/[0.08] text-zinc-300 hover:text-white text-xs font-medium transition-colors disabled:opacity-50"
             >
-              <ListPlus size={15} weight="regular" className="text-zinc-400" />
+              <ListPlus size={15} weight="regular" aria-hidden="true" />
               <span>Tambahkan ke List</span>
             </button>
           </div>
 
-          {/* Row 4: Community stats footer */}
+          {/* Row 4: Community Stats Footer */}
           {stats && (
-            <div className="px-4 py-2.5 bg-black/25 flex items-center justify-between text-[11px] text-zinc-400 tabular-nums">
-              <span className="inline-flex items-center gap-1">
-                <Eye size={13} className="text-[#00e054]" />
-                {stats.watched_count || 0}
+            <div className="pt-3 border-t border-white/[0.07] flex items-center justify-between text-xs tabular-nums">
+              <span className="inline-flex items-center gap-1.5 text-zinc-400">
+                <Eye size={14} weight="fill" className="text-[#00e054]" aria-hidden="true" />
+                <span className="text-zinc-200 font-semibold">{stats.watched_count || 0}</span>
+                <span>ditonton</span>
               </span>
-              <span className="inline-flex items-center gap-1">
-                <Heart size={13} className="text-[#e11d48]" />
-                {stats.liked_count || 0}
-              </span>
-              <span className="text-amber-400 font-medium">
-                {stats.rating_count > 0
-                  ? `★ ${Number(stats.average_rating || 0).toFixed(1)} (${stats.rating_count})`
-                  : 'Belum ada rating'}
+              <span className="inline-flex items-center gap-1.5 text-zinc-400">
+                <Heart size={14} weight="fill" className="text-[#e11d48]" aria-hidden="true" />
+                <span className="text-zinc-200 font-semibold">{stats.liked_count || 0}</span>
+                <span>suka</span>
               </span>
             </div>
           )}

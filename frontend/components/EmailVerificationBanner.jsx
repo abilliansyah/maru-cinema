@@ -1,16 +1,33 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { EnvelopeSimple } from '@phosphor-icons/react';
+import { EnvelopeSimple, X } from '@phosphor-icons/react';
 import { useAuth } from '@/hooks/useAuth';
 import { auth } from '@/lib/api';
 import { translateAuthError } from '@/lib/authMessages';
 
+const DISMISSED_KEY = 'maru_verify_banner_dismissed';
+
 export default function EmailVerificationBanner({ scrolled = false }) {
-  const { isAuthenticated, emailVerified } = useAuth();
+  const { user, isAuthenticated, emailVerified } = useAuth();
   const [sending, setSending] = useState(false);
   const [cooldown, setCooldown] = useState(0);
   const [feedback, setFeedback] = useState(null);
+  const [dismissed, setDismissed] = useState(false);
+
+  const userId = user?.id ?? null;
+
+  useEffect(() => {
+    if (!isAuthenticated || emailVerified) {
+      setDismissed(false);
+      return;
+    }
+    try {
+      setDismissed(sessionStorage.getItem(DISMISSED_KEY) === '1');
+    } catch {
+      setDismissed(false);
+    }
+  }, [isAuthenticated, emailVerified, userId]);
 
   const isCoolingDown = cooldown > 0;
 
@@ -22,9 +39,18 @@ export default function EmailVerificationBanner({ scrolled = false }) {
     return () => clearInterval(id);
   }, [isCoolingDown]);
 
-  if (!isAuthenticated || emailVerified) {
+  if (!isAuthenticated || emailVerified || dismissed) {
     return null;
   }
+
+  const handleDismiss = () => {
+    setDismissed(true);
+    try {
+      sessionStorage.setItem(DISMISSED_KEY, '1');
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   const handleResend = async () => {
     if (sending || cooldown > 0) return;
@@ -76,6 +102,14 @@ export default function EmailVerificationBanner({ scrolled = false }) {
             className="px-3 py-1 rounded-md bg-[#e11d48] hover:bg-[#be123c] text-white text-xs font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {cooldown > 0 ? `Kirim ulang (${cooldown})` : 'Kirim ulang'}
+          </button>
+          <button
+            type="button"
+            onClick={handleDismiss}
+            aria-label="Tutup pemberitahuan verifikasi email"
+            className="p-1.5 rounded-md text-zinc-400 hover:text-white hover:bg-white/[0.06] transition-colors"
+          >
+            <X weight="bold" className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
         </div>
       </div>
