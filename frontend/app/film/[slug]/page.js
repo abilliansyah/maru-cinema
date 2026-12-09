@@ -196,13 +196,13 @@ export default function FilmDetailPage() {
       <Navbar />
       <main className="min-h-screen bg-[#0b0c0f]">
         {/* ── Widescreen Cinema Backdrop ───────────────────────────── */}
-        <div className="relative h-[44vh] min-h-[300px] max-h-[460px] w-full overflow-hidden bg-zinc-950">
+        <div className="relative h-[48vh] min-h-[320px] max-h-[500px] w-full overflow-hidden bg-zinc-950">
           {heroBackdrop ? (
             <Image
               src={heroBackdrop}
               alt={film.title}
               fill
-              className="object-cover object-center opacity-75"
+              className="object-cover object-center opacity-80"
               priority
             />
           ) : posterSrc ? (
@@ -215,15 +215,16 @@ export default function FilmDetailPage() {
             />
           ) : null}
 
-          <div className="absolute inset-0 bg-gradient-to-t from-[#0b0c0f] via-[#0b0c0f]/55 to-[#0b0c0f]/25" />
-          <div className="absolute inset-0 bg-gradient-to-r from-[#0b0c0f]/80 via-transparent to-[#0b0c0f]/50" />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#0b0c0f] via-[#0b0c0f]/35 to-[#0b0c0f]/20" />
+          <div className="absolute inset-0 bg-gradient-to-r from-[#0b0c0f]/75 via-transparent to-[#0b0c0f]/45" />
+          <div className="absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-[#0b0c0f]/60 to-transparent" />
         </div>
 
         {/* ── Main 3-Column Editorial Layout (IDLIX × Letterboxd) ──── */}
-        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 -mt-32 sm:-mt-40 relative z-10 pb-12">
+        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 relative z-10 pb-12">
           <div className="grid grid-cols-1 md:grid-cols-[200px_minmax(0,1fr)] lg:grid-cols-[220px_minmax(0,1fr)_268px] gap-7 lg:gap-9 items-start">
             {/* ── Col 1: Poster & Streaming CTAs ── */}
-            <div className="flex flex-col gap-3 w-44 sm:w-52 md:w-full">
+            <div className="flex flex-col gap-3 w-44 sm:w-52 md:w-full -mt-20 sm:-mt-28 md:-mt-32">
               <div className="relative aspect-[2/3] w-full rounded-md overflow-hidden bg-zinc-900 ring-1 ring-white/15 shadow-2xl shadow-black/70">
                 {posterSrc ? (
                   <Image
@@ -288,7 +289,7 @@ export default function FilmDetailPage() {
             </div>
 
             {/* ── Col 2: Editorial Film Info ── */}
-            <div className="min-w-0 flex flex-col gap-4 pt-1">
+            <div className="min-w-0 flex flex-col gap-4 pt-2 md:pt-6">
               <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-zinc-400 font-medium">
                 <span className="uppercase tracking-[0.16em] text-zinc-300 font-semibold">
                   Film
@@ -358,7 +359,7 @@ export default function FilmDetailPage() {
             </div>
 
             {/* ── Col 3: Letterboxd Sidebar Action Panel ── */}
-            <div className="md:col-span-2 lg:col-span-1">
+            <div className="md:col-span-2 lg:col-span-1 pt-2 lg:pt-6">
               <MediaActionBar
                 layout="sidebar"
                 mediaType="film"
