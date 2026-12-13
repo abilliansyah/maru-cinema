@@ -6,6 +6,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import {
   Play,
+  PlayCircle,
   BookmarkSimple,
   ShareNetwork,
   Star,
@@ -14,10 +15,39 @@ import {
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import { catalog, logs } from '@/lib/api';
+import { genreNameToSlug } from '@/lib/catalogFilters';
 import { useAuth } from '@/hooks/useAuth';
 import { useWatchlist } from '@/hooks/useWatchlist';
 import MediaActionBar from '@/components/community/MediaActionBar';
 import CommunityReviewsSection from '@/components/community/CommunityReviewsSection';
+import CastCarousel from '@/components/detail/CastCarousel';
+import TrailerModal from '@/components/detail/TrailerModal';
+import RelatedMediaRow from '@/components/detail/RelatedMediaRow';
+
+const YOUTUBE_KEY_PATTERN = /^[a-zA-Z0-9_-]{6,20}$/;
+
+function resolveTrailerEmbed(youtubeKey, embedUrl) {
+  if (typeof youtubeKey === 'string') {
+    const trimmedKey = youtubeKey.trim();
+    if (YOUTUBE_KEY_PATTERN.test(trimmedKey)) {
+      return `https://www.youtube-nocookie.com/embed/${trimmedKey}?rel=0`;
+    }
+  }
+  if (typeof embedUrl === 'string') {
+    const trimmedUrl = embedUrl.trim();
+    if (trimmedUrl) {
+      try {
+        const parsed = new URL(trimmedUrl);
+        if (parsed.protocol === 'https:') {
+          return parsed.toString();
+        }
+      } catch {
+        return null;
+      }
+    }
+  }
+  return null;
+}
 
 /* ─── Skeleton ─────────────────────────────────────────────────────────── */
 function FilmDetailSkeleton() {
@@ -78,6 +108,9 @@ export default function FilmDetailPage() {
 
   const [film, setFilm] = useState(null);
   const [tmdb, setTmdb] = useState(null);
+  const [relatedFilms, setRelatedFilms] = useState([]);
+  const [relatedLoading, setRelatedLoading] = useState(false);
+  const [trailerModalOpen, setTrailerModalOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [watchlistLoading, setWatchlistLoading] = useState(false);
@@ -101,30 +134,55 @@ export default function FilmDetailPage() {
   }, [fetchCommunityStats]);
 
   useEffect(() => {
+    if (!params.slug) return;
+    let active = true;
+
+    setTmdb(null);
+    setRelatedFilms([]);
+    setTrailerModalOpen(false);
+    setRelatedLoading(true);
+
     async function fetchFilm() {
       try {
         setLoading(true);
         setError(null);
         const data = await catalog.getBySlug(params.slug);
+        if (!active) return;
         setFilm(data);
 
-        // Fetch TMDB rating & logo
+        // Fetch TMDB rich detail (rating, logo, cast, certification, trailer, collection)
         if (data?.title) {
           fetch(`/api/tmdb?title=${encodeURIComponent(data.title)}&year=${data.release_year || ''}&type=movie`)
             .then((r) => (r.ok ? r.json() : null))
-            .then((t) => { if (t) setTmdb(t); })
+            .then((t) => {
+              if (active && t) setTmdb(t);
+            })
             .catch(() => {});
         }
       } catch (err) {
-        setError(err.message);
+        if (active) setError(err.message);
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     }
 
-    if (params.slug) {
-      fetchFilm();
-    }
+    fetchFilm();
+
+    catalog
+      .related(params.slug, 12)
+      .then((items) => {
+        if (active) setRelatedFilms(Array.isArray(items) ? items : []);
+      })
+      .catch(() => {
+        if (active) setRelatedFilms([]);
+      })
+      .finally(() => {
+        if (active) setRelatedLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
   }, [params.slug]);
 
   useEffect(() => {
@@ -183,6 +241,9 @@ export default function FilmDetailPage() {
   const inWatchlist = isInWatchlist(film.slug);
   const posterSrc = film.poster_url || film.poster_path || null;
   const heroBackdrop = tmdb?.backdropUrl || null;
+  const effectiveRuntime = film.runtime_min || tmdb?.runtime || 0;
+  const resolvedTrailerEmbed = resolveTrailerEmbed(tmdb?.trailerKey, film.trailer_url);
+  const hasTrailer = Boolean(resolvedTrailerEmbed);
   const displayRating =
     tmdb?.rating ||
     (film.vote_average > 0
@@ -260,6 +321,17 @@ export default function FilmDetailPage() {
                 Tonton Sekarang
               </Link>
 
+              {hasTrailer && (
+                <button
+                  type="button"
+                  onClick={() => setTrailerModalOpen(true)}
+                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 rounded-md bg-[#14181c] hover:bg-[#1c2228] border border-white/[0.08] text-zinc-200 hover:text-white text-xs font-semibold transition-colors"
+                >
+                  <PlayCircle weight="regular" className="w-4 h-4 shrink-0" />
+                  <span>Tonton Trailer</span>
+                </button>
+              )}
+
               <div className="grid grid-cols-2 gap-2">
                 <button
                   onClick={handleWatchlistToggle}
@@ -311,10 +383,18 @@ export default function FilmDetailPage() {
                     <span className="text-zinc-200 tabular-nums">{film.release_year}</span>
                   </>
                 )}
-                {film.runtime_min > 0 && (
+                {tmdb?.certification && (
                   <>
                     <span className="text-zinc-600">·</span>
-                    <span>{formatDuration(film.runtime_min) || `${film.runtime_min} mnt`}</span>
+                    <span className="border border-white/20 px-1.5 py-0.5 rounded text-[11px] text-zinc-200">
+                      {tmdb.certification}
+                    </span>
+                  </>
+                )}
+                {effectiveRuntime > 0 && (
+                  <>
+                    <span className="text-zinc-600">·</span>
+                    <span>{formatDuration(effectiveRuntime) || `${effectiveRuntime} mnt`}</span>
                   </>
                 )}
                 {displayRating && (
@@ -349,6 +429,13 @@ export default function FilmDetailPage() {
                 </p>
               )}
 
+              {tmdb?.directors?.length > 0 && (
+                <p className="text-xs text-zinc-300 [text-shadow:0_1px_8px_rgba(0,0,0,0.85)]">
+                  <span className="text-zinc-400">Disutradarai oleh </span>
+                  <span className="font-medium text-zinc-200">{tmdb.directors.join(', ')}</span>
+                </p>
+              )}
+
               {film.synopsis && (
                 <p className="text-zinc-200 text-[15px] leading-7 max-w-prose [text-shadow:0_1px_8px_rgba(0,0,0,0.85)]">
                   {film.synopsis}
@@ -357,14 +444,19 @@ export default function FilmDetailPage() {
 
               {film.genres && film.genres.length > 0 && (
                 <div className="flex flex-wrap gap-1.5 pt-1">
-                  {film.genres.map((genre) => (
-                    <span
-                      key={genre}
-                      className="text-xs text-zinc-300 bg-white/[0.04] border border-white/[0.08] px-2.5 py-1 rounded"
-                    >
-                      {genre}
-                    </span>
-                  ))}
+                  {film.genres.map((genre) => {
+                    const genreSlug = genreNameToSlug(genre);
+                    if (!genreSlug) return null;
+                    return (
+                      <Link
+                        key={genre}
+                        href={`/films?genre=${encodeURIComponent(genreSlug)}`}
+                        className="text-xs text-zinc-300 bg-white/[0.04] border border-white/[0.08] px-2.5 py-1 rounded hover:border-[#e11d48]/50 hover:text-white transition-colors"
+                      >
+                        {genre}
+                      </Link>
+                    );
+                  })}
                 </div>
               )}
 
@@ -389,6 +481,17 @@ export default function FilmDetailPage() {
           </div>
         </section>
 
+        {/* ── Cast Carousel Section ─────────────────────────────────── */}
+        {tmdb?.cast?.length > 0 && (
+          <div className="border-t border-white/[0.07]">
+            <CastCarousel
+              cast={tmdb.cast}
+              directors={tmdb?.directors || []}
+              mediaType="film"
+            />
+          </div>
+        )}
+
         {/* ── Community Reviews Section ─────────────────────────────── */}
         <div className="border-t border-white/[0.07]">
           <CommunityReviewsSection
@@ -400,8 +503,20 @@ export default function FilmDetailPage() {
           />
         </div>
 
+        {/* ── Related Films Section ─────────────────────────────────── */}
+        {(relatedLoading || relatedFilms.length > 0) && (
+          <div className="border-t border-white/[0.07]">
+            <RelatedMediaRow
+              mediaType="film"
+              items={relatedFilms}
+              loading={relatedLoading}
+              collection={tmdb?.collection || null}
+            />
+          </div>
+        )}
+
         {/* ── Trailer Section ───────────────────────────────────────── */}
-        {film.trailer_url && (
+        {resolvedTrailerEmbed && (
           <section className="py-12 border-t border-white/[0.07]">
             <div className="max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8">
               <h2 className="text-xs uppercase tracking-[0.16em] text-zinc-400 font-semibold mb-4">
@@ -409,16 +524,23 @@ export default function FilmDetailPage() {
               </h2>
               <div className="aspect-video rounded-md overflow-hidden bg-zinc-900 border border-white/[0.08] max-w-3xl">
                 <iframe
-                  src={film.trailer_url}
+                  src={resolvedTrailerEmbed}
                   className="w-full h-full"
                   allowFullScreen
-                  title={`${film.title} Trailer`}
+                  title={`Trailer ${film.title}`}
                 />
               </div>
             </div>
           </section>
         )}
       </main>
+      <TrailerModal
+        isOpen={trailerModalOpen}
+        onClose={() => setTrailerModalOpen(false)}
+        title={film.title}
+        youtubeKey={tmdb?.trailerKey || null}
+        embedUrl={film.trailer_url || null}
+      />
       <Footer />
     </>
   );

@@ -7,12 +7,17 @@ import Link from 'next/link';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import { logs, series, watchlist } from '@/lib/api';
+import { genreNameToSlug } from '@/lib/catalogFilters';
 import { useAuth } from '@/hooks/useAuth';
 import MediaActionBar from '@/components/community/MediaActionBar';
 import CommunityReviewsSection from '@/components/community/CommunityReviewsSection';
+import CastCarousel from '@/components/detail/CastCarousel';
+import TrailerModal from '@/components/detail/TrailerModal';
+import RelatedMediaRow from '@/components/detail/RelatedMediaRow';
 import Hls from 'hls.js';
 import {
   Play,
+  PlayCircle,
   Pause,
   Star,
   Calendar,
@@ -33,6 +38,23 @@ import {
   BookmarkSimple,
 } from '@phosphor-icons/react';
 
+const YOUTUBE_KEY_PATTERN = /^[a-zA-Z0-9_-]{6,20}$/;
+
+function hasValidTrailer(youtubeKey, embedUrl) {
+  if (typeof youtubeKey === 'string' && YOUTUBE_KEY_PATTERN.test(youtubeKey.trim())) {
+    return true;
+  }
+  if (typeof embedUrl === 'string' && embedUrl.trim()) {
+    try {
+      const parsed = new URL(embedUrl.trim());
+      return parsed.protocol === 'https:';
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
 export default function SeriesDetailPage() {
   const params = useParams();
   const router = useRouter();
@@ -40,6 +62,10 @@ export default function SeriesDetailPage() {
   const { isAuthenticated } = useAuth();
 
   const [seriesData, setSeriesData] = useState(null);
+  const [tmdb, setTmdb] = useState(null);
+  const [relatedSeries, setRelatedSeries] = useState([]);
+  const [relatedLoading, setRelatedLoading] = useState(false);
+  const [trailerModalOpen, setTrailerModalOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [activeSeason, setActiveSeason] = useState(1);
@@ -97,9 +123,14 @@ export default function SeriesDetailPage() {
   const [skipFeedback, setSkipFeedback] = useState(null);
 
   useEffect(() => {
+    if (!slug) return;
     let active = true;
     setLoading(true);
     setError('');
+    setTmdb(null);
+    setRelatedSeries([]);
+    setTrailerModalOpen(false);
+    setRelatedLoading(true);
 
     series.getBySlug(slug)
       .then((data) => {
@@ -108,12 +139,31 @@ export default function SeriesDetailPage() {
         if (data.seasons && data.seasons.length > 0) {
           setActiveSeason(data.seasons[0].season_number || 1);
         }
+        if (data?.title) {
+          fetch(`/api/tmdb?title=${encodeURIComponent(data.title)}&year=${data.first_air_year || ''}&type=series`)
+            .then((r) => (r.ok ? r.json() : null))
+            .then((t) => {
+              if (active && t) setTmdb(t);
+            })
+            .catch(() => {});
+        }
       })
       .catch((err) => {
         if (active) setError(err.message || 'Gagal memuat detail series');
       })
       .finally(() => {
         if (active) setLoading(false);
+      });
+
+    series.related(slug, 12)
+      .then((items) => {
+        if (active) setRelatedSeries(Array.isArray(items) ? items : []);
+      })
+      .catch(() => {
+        if (active) setRelatedSeries([]);
+      })
+      .finally(() => {
+        if (active) setRelatedLoading(false);
       });
 
     return () => { active = false; };
@@ -547,6 +597,8 @@ export default function SeriesDetailPage() {
 
   const currentSeasonData = seriesData.seasons?.find((s) => s.season_number === activeSeason) || seriesData.seasons?.[0];
   const episodesList = currentSeasonData?.episodes || [];
+  const heroBackdrop = seriesData.backdrop_path || tmdb?.backdropUrl || null;
+  const hasTrailer = hasValidTrailer(tmdb?.trailerKey, seriesData.trailer_url);
 
   return (
     <>
@@ -556,9 +608,9 @@ export default function SeriesDetailPage() {
         <section className="relative w-full overflow-hidden bg-[#0b0c0f]">
           {/* Backdrop spans full height down to the bottom of the review bar */}
           <div className="absolute inset-0 pointer-events-none select-none">
-            {seriesData.backdrop_path ? (
+            {heroBackdrop ? (
               <Image
-                src={seriesData.backdrop_path}
+                src={heroBackdrop}
                 alt={seriesData.title}
                 fill
                 priority
@@ -619,6 +671,17 @@ export default function SeriesDetailPage() {
                 </button>
               )}
 
+              {hasTrailer && (
+                <button
+                  type="button"
+                  onClick={() => setTrailerModalOpen(true)}
+                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 rounded-md bg-[#14181c] hover:bg-[#1c2228] border border-white/[0.08] text-zinc-200 hover:text-white text-xs font-semibold transition-colors"
+                >
+                  <PlayCircle weight="regular" className="w-4 h-4 shrink-0" />
+                  <span>Tonton Trailer</span>
+                </button>
+              )}
+
               <button
                 onClick={handleWatchlistToggle}
                 disabled={watchlistLoading}
@@ -654,6 +717,14 @@ export default function SeriesDetailPage() {
                     <span className="text-zinc-200 tabular-nums">{seriesData.first_air_year}</span>
                   </>
                 )}
+                {tmdb?.certification && (
+                  <>
+                    <span className="text-zinc-600">·</span>
+                    <span className="border border-white/20 px-1.5 py-0.5 rounded text-[11px] text-zinc-200">
+                      {tmdb.certification}
+                    </span>
+                  </>
+                )}
                 {seriesData.number_of_seasons > 0 && (
                   <>
                     <span className="text-zinc-600">·</span>
@@ -672,13 +743,31 @@ export default function SeriesDetailPage() {
               </div>
 
               <div>
-                <h1 className="text-3xl sm:text-4xl font-bold text-white tracking-tight leading-tight">
-                  {seriesData.title}
-                </h1>
+                {tmdb?.logoUrl ? (
+                  <div>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={tmdb.logoUrl}
+                      alt={seriesData.title}
+                      className="max-h-20 sm:max-h-24 max-w-[300px] sm:max-w-[360px] object-contain object-left filter drop-shadow-[0_4px_14px_rgba(0,0,0,0.85)]"
+                    />
+                  </div>
+                ) : (
+                  <h1 className="text-3xl sm:text-4xl font-bold text-white tracking-tight leading-tight">
+                    {seriesData.title}
+                  </h1>
+                )}
                 {seriesData.original_title && seriesData.original_title !== seriesData.title && (
                   <p className="text-zinc-400 text-sm italic mt-1">{seriesData.original_title}</p>
                 )}
               </div>
+
+              {tmdb?.directors?.length > 0 && (
+                <p className="text-xs text-zinc-300 [text-shadow:0_1px_8px_rgba(0,0,0,0.85)]">
+                  <span className="text-zinc-400">Kreator: </span>
+                  <span className="font-medium text-zinc-200">{tmdb.directors.join(', ')}</span>
+                </p>
+              )}
 
               <p className="text-zinc-200 text-[15px] leading-7 max-w-prose [text-shadow:0_1px_8px_rgba(0,0,0,0.85)]">
                 {seriesData.overview || 'Sinopsis belum tersedia.'}
@@ -686,14 +775,20 @@ export default function SeriesDetailPage() {
 
               {seriesData.genres && seriesData.genres.length > 0 && (
                 <div className="flex flex-wrap gap-1.5 pt-1">
-                  {seriesData.genres.map((g) => (
-                    <span
-                      key={g.ID || g.slug || g.Name || g.name}
-                      className="text-xs text-zinc-300 bg-white/[0.04] border border-white/[0.08] px-2.5 py-1 rounded"
-                    >
-                      {g.Name || g.name}
-                    </span>
-                  ))}
+                  {seriesData.genres.map((g) => {
+                    const label = g.Name || g.name;
+                    const genreSlug = g.slug || genreNameToSlug(label);
+                    if (!genreSlug) return null;
+                    return (
+                      <Link
+                        key={g.ID || g.slug || label}
+                        href={`/series?genre=${encodeURIComponent(genreSlug)}`}
+                        className="text-xs text-zinc-300 bg-white/[0.04] border border-white/[0.08] px-2.5 py-1 rounded hover:border-[#e11d48]/50 hover:text-white transition-colors"
+                      >
+                        {label}
+                      </Link>
+                    );
+                  })}
                 </div>
               )}
 
@@ -1046,8 +1141,19 @@ export default function SeriesDetailPage() {
           )}
         </div>
 
+        {/* Cast Carousel Section */}
+        {tmdb?.cast?.length > 0 && (
+          <div className="mt-12 border-t border-white/[0.07]">
+            <CastCarousel
+              mediaType="series"
+              cast={tmdb.cast}
+              directors={tmdb?.directors || []}
+            />
+          </div>
+        )}
+
         {/* Community Reviews Section */}
-        <div className="mt-12">
+        <div className="mt-12 border-t border-white/[0.07]">
           <CommunityReviewsSection
             mediaType="series"
             mediaSlug={seriesData.slug || slug}
@@ -1056,7 +1162,25 @@ export default function SeriesDetailPage() {
             refreshKey={communityRefreshKey}
           />
         </div>
+
+        {/* Related Series Section */}
+        {(relatedLoading || relatedSeries.length > 0) && (
+          <div className="border-t border-white/[0.07]">
+            <RelatedMediaRow
+              mediaType="series"
+              items={relatedSeries}
+              loading={relatedLoading}
+            />
+          </div>
+        )}
       </main>
+      <TrailerModal
+        isOpen={trailerModalOpen}
+        onClose={() => setTrailerModalOpen(false)}
+        title={seriesData.title}
+        youtubeKey={tmdb?.trailerKey || null}
+        embedUrl={seriesData.trailer_url || null}
+      />
       <Footer />
     </>
   );
