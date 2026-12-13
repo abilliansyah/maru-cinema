@@ -406,3 +406,86 @@ func TestFilmStore_List_SortModes(t *testing.T) {
 		})
 	}
 }
+
+func TestFilmStore_Related_ReturnsGenreMatches(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("failed to create sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	store := repository.NewFilmStore(db)
+	ctx := context.Background()
+	now := time.Now()
+
+	filmRows := sqlmock.NewRows([]string{
+		"id", "slug", "title", "synopsis", "poster_url", "trailer_url", "stream_url",
+		"release_year", "runtime_min", "vote_average", "licensed", "published_at",
+	}).
+		AddRow(2, "interstellar", "Interstellar", "Space exploration", "p2.jpg", "", "s2.m3u8", 2014, 169, 8.6, true, now).
+		AddRow(3, "tenet", "Tenet", "Time inversion", "p3.jpg", "", "s3.m3u8", 2020, 150, 7.4, true, now)
+
+	mock.ExpectQuery(`SELECT f\.id, f\.slug, f\.title, f\.synopsis, f\.poster_url, f\.trailer_url, f\.stream_url, f\.release_year, f\.runtime_min, COALESCE\(f\.vote_average, 7\.5\), f\.licensed, f\.published_at FROM films f JOIN film_genres fg ON fg\.film_id = f\.id JOIN film_genres target ON target\.genre_id = fg\.genre_id AND target\.film_id = \? WHERE f\.id <> \? AND f\.licensed = 1 AND f\.published_at <= NOW\(\) GROUP BY f\.id ORDER BY COUNT\(DISTINCT fg\.genre_id\) DESC, COALESCE\(f\.vote_average, 0\) DESC, f\.release_year DESC, f\.id DESC LIMIT \?`).
+		WithArgs(int64(1), int64(1), 12).
+		WillReturnRows(filmRows)
+
+	genreRows := sqlmock.NewRows([]string{"film_id", "id", "slug", "name"}).
+		AddRow(2, 10, "sci-fi", "Sci-Fi").
+		AddRow(2, 11, "drama", "Drama").
+		AddRow(3, 10, "sci-fi", "Sci-Fi")
+
+	mock.ExpectQuery(`SELECT fg\.film_id, g\.id, g\.slug, g\.name FROM genres g JOIN film_genres fg ON fg\.genre_id = g\.id WHERE fg\.film_id IN \(\?,\?\) ORDER BY g\.name`).
+		WithArgs(int64(2), int64(3)).
+		WillReturnRows(genreRows)
+
+	res, err := store.Related(ctx, 1, 12)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(res) != 2 {
+		t.Fatalf("got %d related films, want 2", len(res))
+	}
+	if res[0].Slug != "interstellar" || len(res[0].Genres) != 2 {
+		t.Errorf("unexpected first related film: %+v", res[0])
+	}
+	if res[1].Slug != "tenet" || len(res[1].Genres) != 1 {
+		t.Errorf("unexpected second related film: %+v", res[1])
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Errorf("unmet sqlmock expectations: %v", err)
+	}
+}
+
+func TestFilmStore_Related_EmptyWhenNoGenres(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("failed to create sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	store := repository.NewFilmStore(db)
+	ctx := context.Background()
+
+	filmCols := []string{
+		"id", "slug", "title", "synopsis", "poster_url", "trailer_url", "stream_url",
+		"release_year", "runtime_min", "vote_average", "licensed", "published_at",
+	}
+
+	mock.ExpectQuery(`SELECT f\.id, f\.slug, f\.title, f\.synopsis, f\.poster_url, f\.trailer_url, f\.stream_url, f\.release_year, f\.runtime_min, COALESCE\(f\.vote_average, 7\.5\), f\.licensed, f\.published_at FROM films f JOIN film_genres fg ON fg\.film_id = f\.id JOIN film_genres target ON target\.genre_id = fg\.genre_id AND target\.film_id = \? WHERE f\.id <> \? AND f\.licensed = 1 AND f\.published_at <= NOW\(\) GROUP BY f\.id ORDER BY COUNT\(DISTINCT fg\.genre_id\) DESC, COALESCE\(f\.vote_average, 0\) DESC, f\.release_year DESC, f\.id DESC LIMIT \?`).
+		WithArgs(int64(99), int64(99), 12).
+		WillReturnRows(sqlmock.NewRows(filmCols))
+
+	res, err := store.Related(ctx, 99, 12)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if res == nil {
+		t.Fatalf("expected non-nil empty slice, got nil")
+	}
+	if len(res) != 0 {
+		t.Fatalf("got %d related films, want 0", len(res))
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Errorf("unmet sqlmock expectations: %v", err)
+	}
+}

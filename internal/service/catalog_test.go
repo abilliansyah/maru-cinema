@@ -14,7 +14,10 @@ import (
 type mockFilmRepo struct {
 	films             []domain.Film
 	genres            []domain.GenreWithCount
+	related           []domain.Film
 	lastGenreMediaTyp string
+	lastRelatedID     int64
+	lastRelatedLimit  int
 }
 
 func (m *mockFilmRepo) BySlug(_ context.Context, slug string) (domain.Film, error) {
@@ -71,6 +74,12 @@ func (m *mockFilmRepo) Search(_ context.Context, query string, limit int) ([]dom
 func (m *mockFilmRepo) ListGenres(_ context.Context, mediaType string) ([]domain.GenreWithCount, error) {
 	m.lastGenreMediaTyp = mediaType
 	return m.genres, nil
+}
+
+func (m *mockFilmRepo) Related(_ context.Context, filmID int64, limit int) ([]domain.Film, error) {
+	m.lastRelatedID = filmID
+	m.lastRelatedLimit = limit
+	return m.related, nil
 }
 
 func TestCatalogService(t *testing.T) {
@@ -151,5 +160,56 @@ func TestCatalogService(t *testing.T) {
 	}
 	if repo.lastGenreMediaTyp != "film" {
 		t.Errorf("expected invalid mediaType to default to film, got %q", repo.lastGenreMediaTyp)
+	}
+}
+
+func TestCatalogService_RelatedFilms_NotFound(t *testing.T) {
+	repo := &mockFilmRepo{films: nil}
+	catSvc := service.NewCatalogService(repo)
+
+	_, err := catSvc.RelatedFilms(context.Background(), "does-not-exist", 12)
+	if !errors.Is(err, domain.ErrFilmNotFound) {
+		t.Fatalf("got error %v, want ErrFilmNotFound", err)
+	}
+}
+
+func TestCatalogService_RelatedFilms_ClampsLimit(t *testing.T) {
+	repo := &mockFilmRepo{
+		films: []domain.Film{
+			{ID: 7, Slug: "inception-2010", Title: "Inception", Licensed: true, PublishedAt: time.Now()},
+		},
+		related: []domain.Film{
+			{ID: 8, Slug: "interstellar-2014", Title: "Interstellar", Licensed: true, PublishedAt: time.Now()},
+		},
+	}
+	catSvc := service.NewCatalogService(repo)
+
+	cases := []struct {
+		name      string
+		inLimit   int
+		wantLimit int
+	}{
+		{name: "zero defaults to 12", inLimit: 0, wantLimit: 12},
+		{name: "negative defaults to 12", inLimit: -5, wantLimit: 12},
+		{name: "above 24 clamps to 24", inLimit: 100, wantLimit: 24},
+		{name: "in-range passes through", inLimit: 6, wantLimit: 6},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			views, err := catSvc.RelatedFilms(context.Background(), "inception-2010", tc.inLimit)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if repo.lastRelatedID != 7 {
+				t.Errorf("lastRelatedID = %d, want 7", repo.lastRelatedID)
+			}
+			if repo.lastRelatedLimit != tc.wantLimit {
+				t.Errorf("lastRelatedLimit = %d, want %d", repo.lastRelatedLimit, tc.wantLimit)
+			}
+			if len(views) != 1 || views[0].Slug != "interstellar-2014" {
+				t.Errorf("unexpected related views: %+v", views)
+			}
+		})
 	}
 }

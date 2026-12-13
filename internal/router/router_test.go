@@ -66,6 +66,10 @@ func (m *mockFilmRepo) ListGenres(ctx context.Context, mediaType string) ([]doma
 	return nil, nil
 }
 
+func (m *mockFilmRepo) Related(ctx context.Context, filmID int64, limit int) ([]domain.Film, error) {
+	return nil, nil
+}
+
 type mockSigner struct{}
 
 func (s *mockSigner) Sign(ctx context.Context, film domain.Film, ttl time.Duration) (domain.PlaybackInfo, error) {

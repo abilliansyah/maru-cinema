@@ -16,9 +16,11 @@ import (
 )
 
 type stubSeriesRepo struct {
-	bySlugFn     func(ctx context.Context, slug string) (domain.Series, error)
-	getSeasonsFn func(ctx context.Context, seriesID int64) ([]domain.Season, error)
-	lastFilter   service.SeriesFilter
+	bySlugFn         func(ctx context.Context, slug string) (domain.Series, error)
+	getSeasonsFn     func(ctx context.Context, seriesID int64) ([]domain.Season, error)
+	relatedFn        func(ctx context.Context, seriesID int64, limit int) ([]domain.Series, error)
+	lastFilter       service.SeriesFilter
+	lastRelatedLimit int
 }
 
 func (s *stubSeriesRepo) BySlug(ctx context.Context, slug string) (domain.Series, error) {
@@ -74,6 +76,14 @@ func (s *stubSeriesRepo) SaveEpisodesBatch(ctx context.Context, seriesID, season
 
 func (s *stubSeriesRepo) UpdateOverviewAndTrailer(ctx context.Context, seriesID int64, overview, trailerURL string) error {
 	return nil
+}
+
+func (s *stubSeriesRepo) Related(ctx context.Context, seriesID int64, limit int) ([]domain.Series, error) {
+	s.lastRelatedLimit = limit
+	if s.relatedFn != nil {
+		return s.relatedFn(ctx, seriesID, limit)
+	}
+	return nil, nil
 }
 
 func TestSeriesHandler_SeasonEpisodes_ErrorResponses(t *testing.T) {
@@ -179,4 +189,94 @@ func TestSeriesHandler_List_SortParam(t *testing.T) {
 	if repo.lastFilter.Sort != "rating" {
 		t.Errorf("filter.Sort = %q, want %q", repo.lastFilter.Sort, "rating")
 	}
+}
+
+func TestSeriesHandler_Related_200And404(t *testing.T) {
+	const wantCC = "public, max-age=300, stale-while-revalidate=600"
+
+	t.Run("200 returns related series with Cache-Control", func(t *testing.T) {
+		repo := &stubSeriesRepo{
+			bySlugFn: func(ctx context.Context, slug string) (domain.Series, error) {
+				if slug == "breaking-bad" {
+					return domain.Series{ID: 1, Slug: slug, Title: "Breaking Bad"}, nil
+				}
+				return domain.Series{}, domain.ErrSeriesNotFound
+			},
+			relatedFn: func(ctx context.Context, seriesID int64, limit int) ([]domain.Series, error) {
+				return []domain.Series{
+					{ID: 2, Slug: "better-call-saul", Title: "Better Call Saul", FirstAirYear: 2015},
+				}, nil
+			},
+		}
+		h := NewSeriesHandler(service.NewSeriesService(repo, nil), nil)
+		r := chi.NewRouter()
+		h.Routes(r)
+
+		req := httptest.NewRequest(http.MethodGet, "/series/breaking-bad/related?limit=8", nil)
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusOK, rec.Body.String())
+		}
+		if got := rec.Header().Get("Cache-Control"); got != wantCC {
+			t.Errorf("Cache-Control = %q, want %q", got, wantCC)
+		}
+		if repo.lastRelatedLimit != 8 {
+			t.Errorf("lastRelatedLimit = %d, want 8", repo.lastRelatedLimit)
+		}
+		var got []domain.Series
+		if err := json.NewDecoder(rec.Body).Decode(&got); err != nil {
+			t.Fatalf("failed to decode response: %v", err)
+		}
+		if len(got) != 1 || got[0].Slug != "better-call-saul" {
+			t.Errorf("unexpected response: %+v", got)
+		}
+	})
+
+	t.Run("200 returns non-nil [] JSON when empty", func(t *testing.T) {
+		repo := &stubSeriesRepo{
+			bySlugFn: func(ctx context.Context, slug string) (domain.Series, error) {
+				return domain.Series{ID: 5, Slug: slug, Title: "No Genres"}, nil
+			},
+			relatedFn: func(ctx context.Context, seriesID int64, limit int) ([]domain.Series, error) {
+				return nil, nil
+			},
+		}
+		h := NewSeriesHandler(service.NewSeriesService(repo, nil), nil)
+		r := chi.NewRouter()
+		h.Routes(r)
+
+		req := httptest.NewRequest(http.MethodGet, "/series/no-genres/related", nil)
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
+		}
+		if got := rec.Header().Get("Cache-Control"); got != wantCC {
+			t.Errorf("Cache-Control = %q, want %q", got, wantCC)
+		}
+		if body := strings.TrimSpace(rec.Body.String()); body != "[]" {
+			t.Errorf("body = %q, want %q", body, "[]")
+		}
+	})
+
+	t.Run("404 when slug not found and no Cache-Control", func(t *testing.T) {
+		repo := &stubSeriesRepo{}
+		h := NewSeriesHandler(service.NewSeriesService(repo, nil), nil)
+		r := chi.NewRouter()
+		h.Routes(r)
+
+		req := httptest.NewRequest(http.MethodGet, "/series/missing/related", nil)
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("status = %d, want %d", rec.Code, http.StatusNotFound)
+		}
+		if got := rec.Header().Get("Cache-Control"); got != "" {
+			t.Errorf("Cache-Control on 404 = %q, want empty", got)
+		}
+	})
 }

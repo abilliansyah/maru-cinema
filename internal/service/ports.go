@@ -18,6 +18,7 @@ type FilmRepository interface {
 	Count(ctx context.Context, filter FilmFilter) (int, error)
 	Search(ctx context.Context, query string, limit int) ([]domain.Film, error)
 	ListGenres(ctx context.Context, mediaType string) ([]domain.GenreWithCount, error)
+	Related(ctx context.Context, filmID int64, limit int) ([]domain.Film, error)
 }
 
 // FilmFilter narrows a catalog listing. It is a plain value shaped for the application layer.
@@ -44,6 +45,7 @@ type SeriesRepository interface {
 	SaveEpisode(ctx context.Context, seriesID, seasonID int64, e domain.Episode) error
 	SaveEpisodesBatch(ctx context.Context, seriesID, seasonID int64, episodes []domain.Episode) error
 	UpdateOverviewAndTrailer(ctx context.Context, seriesID int64, overview, trailerURL string) error
+	Related(ctx context.Context, seriesID int64, limit int) ([]domain.Series, error)
 }
 
 // SeriesFilter narrows a series catalog listing.

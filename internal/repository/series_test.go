@@ -361,3 +361,90 @@ func TestSeriesStore_List_SortModes(t *testing.T) {
 		})
 	}
 }
+
+func TestSeriesStore_Related_ReturnsGenreMatches(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("failed to create sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	store := repository.NewSeriesStore(db)
+	ctx := context.Background()
+	now := time.Now()
+
+	seriesCols := []string{
+		"id", "idlix_id", "slug", "title", "original_title", "overview", "poster_path", "backdrop_path",
+		"first_air_date", "first_air_year", "number_of_seasons", "number_of_episodes",
+		"vote_average", "trailer_url", "stream_url", "licensed", "published_at",
+	}
+
+	rows := sqlmock.NewRows(seriesCols).
+		AddRow(2, "idlix-2", "better-call-saul", "Better Call Saul", "Better Call Saul", "Lawyer origin", "/p2.jpg", "/b2.jpg", "2015-02-08", 2015, 6, 63, 9.0, "", "", true, now).
+		AddRow(3, "idlix-3", "ozark", "Ozark", "Ozark", "Money laundering", "/p3.jpg", "/b3.jpg", "2017-07-21", 2017, 4, 44, 8.5, "", "", true, now)
+
+	mock.ExpectQuery(`SELECT s\.id, s\.idlix_id, s\.slug, s\.title, s\.original_title, s\.overview, s\.poster_path, s\.backdrop_path, s\.first_air_date, s\.first_air_year, s\.number_of_seasons, s\.number_of_episodes, s\.vote_average, s\.trailer_url, s\.stream_url, s\.licensed, s\.published_at FROM series s JOIN series_genres sg ON sg\.series_id = s\.id JOIN series_genres target ON target\.genre_id = sg\.genre_id AND target\.series_id = \? WHERE s\.id <> \? AND s\.licensed = 1 AND s\.published_at <= NOW\(\) GROUP BY s\.id ORDER BY COUNT\(DISTINCT sg\.genre_id\) DESC, COALESCE\(s\.vote_average, 0\) DESC, s\.first_air_year DESC, s\.id DESC LIMIT \?`).
+		WithArgs(int64(1), int64(1), 12).
+		WillReturnRows(rows)
+
+	genreRows := sqlmock.NewRows([]string{"series_id", "id", "slug", "name"}).
+		AddRow(2, 10, "crime", "Crime").
+		AddRow(2, 11, "drama", "Drama").
+		AddRow(3, 10, "crime", "Crime")
+
+	mock.ExpectQuery(`SELECT sg\.series_id, g\.id, g\.slug, g\.name FROM genres g JOIN series_genres sg ON sg\.genre_id = g\.id WHERE sg\.series_id IN \(\?,\?\) ORDER BY g\.name ASC`).
+		WithArgs(int64(2), int64(3)).
+		WillReturnRows(genreRows)
+
+	res, err := store.Related(ctx, 1, 12)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(res) != 2 {
+		t.Fatalf("got %d related series, want 2", len(res))
+	}
+	if res[0].Slug != "better-call-saul" || len(res[0].Genres) != 2 {
+		t.Errorf("unexpected first related series: %+v", res[0])
+	}
+	if res[1].Slug != "ozark" || len(res[1].Genres) != 1 {
+		t.Errorf("unexpected second related series: %+v", res[1])
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Errorf("unmet sqlmock expectations: %v", err)
+	}
+}
+
+func TestSeriesStore_Related_EmptyWhenNoGenres(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("failed to create sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	store := repository.NewSeriesStore(db)
+	ctx := context.Background()
+
+	seriesCols := []string{
+		"id", "idlix_id", "slug", "title", "original_title", "overview", "poster_path", "backdrop_path",
+		"first_air_date", "first_air_year", "number_of_seasons", "number_of_episodes",
+		"vote_average", "trailer_url", "stream_url", "licensed", "published_at",
+	}
+
+	mock.ExpectQuery(`SELECT s\.id, s\.idlix_id, s\.slug, s\.title, s\.original_title, s\.overview, s\.poster_path, s\.backdrop_path, s\.first_air_date, s\.first_air_year, s\.number_of_seasons, s\.number_of_episodes, s\.vote_average, s\.trailer_url, s\.stream_url, s\.licensed, s\.published_at FROM series s JOIN series_genres sg ON sg\.series_id = s\.id JOIN series_genres target ON target\.genre_id = sg\.genre_id AND target\.series_id = \? WHERE s\.id <> \? AND s\.licensed = 1 AND s\.published_at <= NOW\(\) GROUP BY s\.id ORDER BY COUNT\(DISTINCT sg\.genre_id\) DESC, COALESCE\(s\.vote_average, 0\) DESC, s\.first_air_year DESC, s\.id DESC LIMIT \?`).
+		WithArgs(int64(99), int64(99), 12).
+		WillReturnRows(sqlmock.NewRows(seriesCols))
+
+	res, err := store.Related(ctx, 99, 12)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if res == nil {
+		t.Fatalf("expected non-nil empty slice, got nil")
+	}
+	if len(res) != 0 {
+		t.Fatalf("got %d related series, want 0", len(res))
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Errorf("unmet sqlmock expectations: %v", err)
+	}
+}

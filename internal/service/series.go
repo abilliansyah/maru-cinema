@@ -108,6 +108,29 @@ func (s *SeriesService) Count(ctx context.Context, filter SeriesFilter) (int, er
 	return s.series.Count(ctx, filter)
 }
 
+// RelatedSeries returns published series sharing genres with the given series slug.
+// Limit defaults to 12 and is clamped to 1..24.
+func (s *SeriesService) RelatedSeries(ctx context.Context, slug string, limit int) ([]domain.Series, error) {
+	if limit <= 0 {
+		limit = 12
+	}
+	if limit > 24 {
+		limit = 24
+	}
+	ser, err := s.series.BySlug(ctx, slug)
+	if err != nil {
+		return nil, err
+	}
+	related, err := s.series.Related(ctx, ser.ID, limit)
+	if err != nil {
+		return nil, err
+	}
+	if related == nil {
+		return []domain.Series{}, nil
+	}
+	return related, nil
+}
+
 // Episode returns a specific episode of a series by its season and episode numbers.
 func (s *SeriesService) Episode(ctx context.Context, seriesSlug string, seasonNum, episodeNum int) (domain.Episode, error) {
 	ep, err := s.series.GetEpisode(ctx, seriesSlug, seasonNum, episodeNum)

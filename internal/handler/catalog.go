@@ -30,6 +30,7 @@ func NewCatalogHandler(catalog *service.CatalogService) *CatalogHandler {
 func (h *CatalogHandler) Routes(r chi.Router) {
 	r.Get("/films", h.list)
 	r.Get("/films/{slug}", h.get)
+	r.Get("/films/{slug}/related", h.related)
 	r.Get("/search", h.search)
 	r.Get("/genres", h.genres)
 }
@@ -78,6 +79,22 @@ func (h *CatalogHandler) get(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "public, max-age=60, stale-while-revalidate=300")
 	writeJSON(w, http.StatusOK, toFilmResponse(film))
+}
+
+func (h *CatalogHandler) related(w http.ResponseWriter, r *http.Request) {
+	slug := chi.URLParam(r, "slug")
+	limit := atoiDefault(r.URL.Query().Get("limit"), 12)
+	films, err := h.catalog.RelatedFilms(r.Context(), slug, limit)
+	if errors.Is(err, domain.ErrFilmNotFound) {
+		writeError(w, http.StatusNotFound, "film not found")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not load related films")
+		return
+	}
+	w.Header().Set("Cache-Control", "public, max-age=300, stale-while-revalidate=600")
+	writeJSON(w, http.StatusOK, toFilmResponses(films))
 }
 
 func (h *CatalogHandler) search(w http.ResponseWriter, r *http.Request) {

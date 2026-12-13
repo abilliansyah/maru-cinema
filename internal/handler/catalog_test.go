@@ -17,11 +17,14 @@ import (
 )
 
 type stubFilmRepo struct {
-	films          []domain.Film
-	genres         []domain.GenreWithCount
-	lastGenresType string
-	err            error
-	countCalls     int
+	films            []domain.Film
+	genres           []domain.GenreWithCount
+	related          []domain.Film
+	lastGenresType   string
+	lastRelatedID    int64
+	lastRelatedLimit int
+	err              error
+	countCalls       int
 }
 
 func (s *stubFilmRepo) BySlug(ctx context.Context, slug string) (domain.Film, error) {
@@ -67,6 +70,15 @@ func (s *stubFilmRepo) ListGenres(ctx context.Context, mediaType string) ([]doma
 		return nil, s.err
 	}
 	return s.genres, nil
+}
+
+func (s *stubFilmRepo) Related(ctx context.Context, filmID int64, limit int) ([]domain.Film, error) {
+	s.lastRelatedID = filmID
+	s.lastRelatedLimit = limit
+	if s.err != nil {
+		return nil, s.err
+	}
+	return s.related, nil
 }
 
 func TestCatalogHandler_GetFilm(t *testing.T) {
@@ -270,6 +282,96 @@ func TestCatalogHandler_ListGenres(t *testing.T) {
 		}
 		if body := strings.TrimSpace(rec.Body.String()); body != "[]" {
 			t.Errorf("body = %q, want %q", body, "[]")
+		}
+	})
+}
+
+func TestCatalogHandler_Related_200And404(t *testing.T) {
+	const wantCC = "public, max-age=300, stale-while-revalidate=600"
+
+	t.Run("200 returns related films with Cache-Control", func(t *testing.T) {
+		repo := &stubFilmRepo{
+			films: []domain.Film{
+				{ID: 1, Slug: "inception-2010", Title: "Inception", Licensed: true, PublishedAt: time.Now()},
+			},
+			related: []domain.Film{
+				{
+					ID:          2,
+					Slug:        "interstellar-2014",
+					Title:       "Interstellar",
+					ReleaseYear: 2014,
+					VoteAverage: 8.6,
+					Licensed:    true,
+					PublishedAt: time.Now(),
+					Genres:      []domain.Genre{{ID: 1, Slug: "sci-fi", Name: "Sci-Fi"}},
+				},
+			},
+		}
+		h := handler.NewCatalogHandler(service.NewCatalogService(repo))
+		r := chi.NewRouter()
+		h.Routes(r)
+
+		req := httptest.NewRequest(http.MethodGet, "/films/inception-2010/related?limit=6", nil)
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusOK, rec.Body.String())
+		}
+		if got := rec.Header().Get("Cache-Control"); got != wantCC {
+			t.Errorf("Cache-Control = %q, want %q", got, wantCC)
+		}
+		if repo.lastRelatedLimit != 6 {
+			t.Errorf("lastRelatedLimit = %d, want 6", repo.lastRelatedLimit)
+		}
+		var got []map[string]any
+		if err := json.NewDecoder(rec.Body).Decode(&got); err != nil {
+			t.Fatalf("failed to decode response: %v", err)
+		}
+		if len(got) != 1 || got[0]["slug"] != "interstellar-2014" {
+			t.Errorf("unexpected response: %+v", got)
+		}
+	})
+
+	t.Run("200 returns non-nil [] when no related films", func(t *testing.T) {
+		repo := &stubFilmRepo{
+			films:   []domain.Film{{ID: 1, Slug: "no-genres", Title: "No Genres", Licensed: true, PublishedAt: time.Now()}},
+			related: nil,
+		}
+		h := handler.NewCatalogHandler(service.NewCatalogService(repo))
+		r := chi.NewRouter()
+		h.Routes(r)
+
+		req := httptest.NewRequest(http.MethodGet, "/films/no-genres/related", nil)
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
+		}
+		if got := rec.Header().Get("Cache-Control"); got != wantCC {
+			t.Errorf("Cache-Control = %q, want %q", got, wantCC)
+		}
+		if body := strings.TrimSpace(rec.Body.String()); body != "[]" {
+			t.Errorf("body = %q, want %q", body, "[]")
+		}
+	})
+
+	t.Run("404 when slug not found and no Cache-Control", func(t *testing.T) {
+		repo := &stubFilmRepo{films: nil}
+		h := handler.NewCatalogHandler(service.NewCatalogService(repo))
+		r := chi.NewRouter()
+		h.Routes(r)
+
+		req := httptest.NewRequest(http.MethodGet, "/films/unknown/related", nil)
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("status = %d, want %d", rec.Code, http.StatusNotFound)
+		}
+		if got := rec.Header().Get("Cache-Control"); got != "" {
+			t.Errorf("Cache-Control on 404 = %q, want empty", got)
 		}
 	})
 }

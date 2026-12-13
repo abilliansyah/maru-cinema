@@ -86,6 +86,9 @@ func (s *stubFilmRepoForWLHandler) Search(ctx context.Context, query string, lim
 func (s *stubFilmRepoForWLHandler) ListGenres(ctx context.Context, mediaType string) ([]domain.GenreWithCount, error) {
 	return nil, nil
 }
+func (s *stubFilmRepoForWLHandler) Related(ctx context.Context, filmID int64, limit int) ([]domain.Film, error) {
+	return nil, nil
+}
 
 type stubSeriesRepoForWLHandler struct {
 	items map[string]domain.Series
@@ -130,6 +133,9 @@ func (s *stubSeriesRepoForWLHandler) SaveEpisodesBatch(ctx context.Context, seri
 }
 func (s *stubSeriesRepoForWLHandler) UpdateOverviewAndTrailer(ctx context.Context, seriesID int64, overview, trailerURL string) error {
 	return nil
+}
+func (s *stubSeriesRepoForWLHandler) Related(ctx context.Context, seriesID int64, limit int) ([]domain.Series, error) {
+	return nil, nil
 }
 
 type stubClockForWLHandler struct{}

@@ -133,6 +133,44 @@ func (s *FilmStore) List(ctx context.Context, filter service.FilmFilter) ([]doma
 	return films, nil
 }
 
+// Related returns published films sharing genres with filmID, ordered by genre overlap and rating.
+func (s *FilmStore) Related(ctx context.Context, filmID int64, limit int) ([]domain.Film, error) {
+	if limit <= 0 {
+		limit = 12
+	}
+	if limit > 24 {
+		limit = 24
+	}
+	const query = `
+		SELECT f.id, f.slug, f.title, f.synopsis, f.poster_url, f.trailer_url, f.stream_url,
+		       f.release_year, f.runtime_min, COALESCE(f.vote_average, 7.5), f.licensed, f.published_at
+		FROM films f
+		JOIN film_genres fg ON fg.film_id = f.id
+		JOIN film_genres target ON target.genre_id = fg.genre_id AND target.film_id = ?
+		WHERE f.id <> ? AND f.licensed = 1 AND f.published_at <= NOW()
+		GROUP BY f.id
+		ORDER BY COUNT(DISTINCT fg.genre_id) DESC, COALESCE(f.vote_average, 0) DESC, f.release_year DESC, f.id DESC
+		LIMIT ?`
+
+	rows, err := s.db.QueryContext(ctx, query, filmID, filmID, limit)
+	if err != nil {
+		return nil, fmt.Errorf("loading related films for %d: %w", filmID, err)
+	}
+	defer rows.Close()
+
+	films, err := collectFilms(rows)
+	if err != nil {
+		return nil, err
+	}
+	if len(films) == 0 {
+		return []domain.Film{}, nil
+	}
+	if err := s.loadGenresForFilms(ctx, films); err != nil {
+		return nil, err
+	}
+	return films, nil
+}
+
 // Count returns the total number of published films matching the filter.
 func (s *FilmStore) Count(ctx context.Context, filter service.FilmFilter) (int, error) {
 	joins, where, args := buildFilmFilterClauses(filter)

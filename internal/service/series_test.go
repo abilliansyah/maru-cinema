@@ -10,9 +10,12 @@ import (
 )
 
 type stubSeriesRepo struct {
-	series   map[string]domain.Series
-	seasons  map[int64][]domain.Season
-	episodes map[int64][]domain.Episode
+	series           map[string]domain.Series
+	seasons          map[int64][]domain.Season
+	episodes         map[int64][]domain.Episode
+	related          []domain.Series
+	lastRelatedID    int64
+	lastRelatedLimit int
 }
 
 func newStubSeriesRepo() *stubSeriesRepo {
@@ -98,6 +101,12 @@ func (s *stubSeriesRepo) UpdateOverviewAndTrailer(ctx context.Context, seriesID 
 	return nil
 }
 
+func (s *stubSeriesRepo) Related(ctx context.Context, seriesID int64, limit int) ([]domain.Series, error) {
+	s.lastRelatedID = seriesID
+	s.lastRelatedLimit = limit
+	return s.related, nil
+}
+
 type stubSeriesFetcher struct {
 	seasons  []domain.Season
 	episodes []domain.Episode
@@ -150,5 +159,52 @@ func TestSeriesService_SeasonEpisodes_NotFound(t *testing.T) {
 	_, err := svc.SeasonEpisodes(context.Background(), "breaking-bad", 99)
 	if !errors.Is(err, domain.ErrSeasonNotFound) {
 		t.Fatalf("got error %v, want ErrSeasonNotFound", err)
+	}
+}
+
+func TestSeriesService_RelatedSeries_NotFound(t *testing.T) {
+	repo := newStubSeriesRepo()
+	svc := service.NewSeriesService(repo, nil)
+
+	_, err := svc.RelatedSeries(context.Background(), "missing-series", 12)
+	if !errors.Is(err, domain.ErrSeriesNotFound) {
+		t.Fatalf("got error %v, want ErrSeriesNotFound", err)
+	}
+}
+
+func TestSeriesService_RelatedSeries_ClampsLimit(t *testing.T) {
+	repo := newStubSeriesRepo()
+	repo.series["breaking-bad"] = domain.Series{ID: 10, Slug: "breaking-bad", Title: "Breaking Bad"}
+	repo.related = []domain.Series{{ID: 11, Slug: "better-call-saul", Title: "Better Call Saul"}}
+
+	svc := service.NewSeriesService(repo, nil)
+
+	cases := []struct {
+		name      string
+		inLimit   int
+		wantLimit int
+	}{
+		{name: "zero defaults to 12", inLimit: 0, wantLimit: 12},
+		{name: "negative defaults to 12", inLimit: -3, wantLimit: 12},
+		{name: "above 24 clamps to 24", inLimit: 99, wantLimit: 24},
+		{name: "in-range passes through", inLimit: 8, wantLimit: 8},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			res, err := svc.RelatedSeries(context.Background(), "breaking-bad", tc.inLimit)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if repo.lastRelatedID != 10 {
+				t.Errorf("lastRelatedID = %d, want 10", repo.lastRelatedID)
+			}
+			if repo.lastRelatedLimit != tc.wantLimit {
+				t.Errorf("lastRelatedLimit = %d, want %d", repo.lastRelatedLimit, tc.wantLimit)
+			}
+			if len(res) != 1 || res[0].Slug != "better-call-saul" {
+				t.Errorf("unexpected related series: %+v", res)
+			}
+		})
 	}
 }

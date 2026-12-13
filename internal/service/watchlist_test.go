@@ -65,6 +65,9 @@ func (s *stubFilmRepoForWatchlist) Search(ctx context.Context, query string, lim
 func (s *stubFilmRepoForWatchlist) ListGenres(ctx context.Context, mediaType string) ([]domain.GenreWithCount, error) {
 	return nil, nil
 }
+func (s *stubFilmRepoForWatchlist) Related(ctx context.Context, filmID int64, limit int) ([]domain.Film, error) {
+	return nil, nil
+}
 
 type stubSeriesRepoForWatchlist struct {
 	bySlug map[string]domain.Series
@@ -109,6 +112,9 @@ func (s *stubSeriesRepoForWatchlist) SaveEpisodesBatch(ctx context.Context, seri
 }
 func (s *stubSeriesRepoForWatchlist) UpdateOverviewAndTrailer(ctx context.Context, seriesID int64, overview, trailerURL string) error {
 	return nil
+}
+func (s *stubSeriesRepoForWatchlist) Related(ctx context.Context, seriesID int64, limit int) ([]domain.Series, error) {
+	return nil, nil
 }
 
 type stubClock struct{ now time.Time }

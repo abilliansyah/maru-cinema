@@ -59,3 +59,23 @@ func (s *CatalogService) ListGenres(ctx context.Context, mediaType string) ([]do
 	}
 	return s.films.ListGenres(ctx, mediaType)
 }
+
+// RelatedFilms returns published films sharing genres with the given film slug.
+// Limit defaults to 12 and is clamped to 1..24.
+func (s *CatalogService) RelatedFilms(ctx context.Context, slug string, limit int) ([]FilmView, error) {
+	if limit <= 0 {
+		limit = 12
+	}
+	if limit > 24 {
+		limit = 24
+	}
+	film, err := s.films.BySlug(ctx, slug)
+	if err != nil {
+		return nil, err
+	}
+	related, err := s.films.Related(ctx, film.ID, limit)
+	if err != nil {
+		return nil, err
+	}
+	return toFilmViews(related), nil
+}

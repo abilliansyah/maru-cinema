@@ -34,6 +34,7 @@ func NewSeriesHandler(series *service.SeriesService, resolver SeriesPlaybackReso
 func (h *SeriesHandler) Routes(r chi.Router) {
 	r.Get("/series", h.list)
 	r.Get("/series/{slug}", h.get)
+	r.Get("/series/{slug}/related", h.related)
 	r.Get("/series/{slug}/seasons/{season}", h.seasonEpisodes)
 }
 
@@ -110,6 +111,25 @@ func (h *SeriesHandler) get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, ser)
+}
+
+func (h *SeriesHandler) related(w http.ResponseWriter, r *http.Request) {
+	slug := chi.URLParam(r, "slug")
+	limit := atoiDefault(r.URL.Query().Get("limit"), 12)
+	list, err := h.series.RelatedSeries(r.Context(), slug, limit)
+	if errors.Is(err, domain.ErrSeriesNotFound) {
+		writeError(w, http.StatusNotFound, "series not found")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not load related series")
+		return
+	}
+	if list == nil {
+		list = []domain.Series{}
+	}
+	w.Header().Set("Cache-Control", "public, max-age=300, stale-while-revalidate=600")
+	writeJSON(w, http.StatusOK, list)
 }
 
 func (h *SeriesHandler) playback(w http.ResponseWriter, r *http.Request) {

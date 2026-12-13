@@ -121,6 +121,9 @@ func (s *stubLogFilmRepo) Search(context.Context, string, int) ([]domain.Film, e
 func (s *stubLogFilmRepo) ListGenres(context.Context, string) ([]domain.GenreWithCount, error) {
 	return nil, nil
 }
+func (s *stubLogFilmRepo) Related(context.Context, int64, int) ([]domain.Film, error) {
+	return nil, nil
+}
 
 type stubLogSeriesRepo struct {
 	series map[string]domain.Series
@@ -163,6 +166,9 @@ func (s *stubLogSeriesRepo) SaveEpisodesBatch(context.Context, int64, int64, []d
 }
 func (s *stubLogSeriesRepo) UpdateOverviewAndTrailer(context.Context, int64, string, string) error {
 	return nil
+}
+func (s *stubLogSeriesRepo) Related(context.Context, int64, int) ([]domain.Series, error) {
+	return nil, nil
 }
 
 type stubLogUserLookup struct {

@@ -106,6 +106,52 @@ func (s *SeriesStore) Count(ctx context.Context, filter service.SeriesFilter) (i
 	return count, nil
 }
 
+// Related returns published series sharing genres with seriesID, ordered by genre overlap and rating.
+func (s *SeriesStore) Related(ctx context.Context, seriesID int64, limit int) ([]domain.Series, error) {
+	if limit <= 0 {
+		limit = 12
+	}
+	if limit > 24 {
+		limit = 24
+	}
+	const query = `
+		SELECT s.id, s.idlix_id, s.slug, s.title, s.original_title, s.overview,
+		       s.poster_path, s.backdrop_path, s.first_air_date, s.first_air_year,
+		       s.number_of_seasons, s.number_of_episodes, s.vote_average,
+		       s.trailer_url, s.stream_url, s.licensed, s.published_at
+		FROM series s
+		JOIN series_genres sg ON sg.series_id = s.id
+		JOIN series_genres target ON target.genre_id = sg.genre_id AND target.series_id = ?
+		WHERE s.id <> ? AND s.licensed = 1 AND s.published_at <= NOW()
+		GROUP BY s.id
+		ORDER BY COUNT(DISTINCT sg.genre_id) DESC, COALESCE(s.vote_average, 0) DESC, s.first_air_year DESC, s.id DESC
+		LIMIT ?`
+
+	rows, err := s.db.QueryContext(ctx, query, seriesID, seriesID, limit)
+	if err != nil {
+		return nil, fmt.Errorf("loading related series for %d: %w", seriesID, err)
+	}
+	defer rows.Close()
+
+	result := make([]domain.Series, 0)
+	for rows.Next() {
+		ser, err := scanSeries(rows)
+		if err != nil {
+			return nil, fmt.Errorf("scanning related series: %w", err)
+		}
+		result = append(result, ser)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterating related series: %w", err)
+	}
+	if len(result) > 0 {
+		if err := s.loadGenresForSeries(ctx, result); err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
 func (s *SeriesStore) GetSeasons(ctx context.Context, seriesID int64) ([]domain.Season, error) {
 	const query = `
 		SELECT id, series_id, idlix_season_id, season_number, name, overview, poster_path, air_date, episode_count
