@@ -39,12 +39,13 @@ internal/
 migrations/                 # SQL schema & index migrations (000001..0014)
 frontend/
   app/                      # Next.js App Router pages & server API routes (/api/featured, /api/tmdb, /api/tmdb-status)
-  components/               # Navbar, HeroSection, FilmCard, SeriesCard, FilmRow, SeriesRow, FilmGrid, EmailVerificationBanner, Footer
+  components/               # Navbar, HeroSection, FilmCard, SeriesCard, FilmRow, SeriesRow, FilmGrid, CatalogFilterBar, EmailVerificationBanner, Footer
+  components/detail/        # CastCarousel, TrailerModal, RelatedMediaRow
   components/community/     # StarRating, RatingHistogram, ReviewCard, ListCollageCard, MediaActionBar, modals, CommunityReviewsSection
   components/settings/      # Account & security management panels (/pengaturan)
   components/admin/         # CatalogSyncPanel, IDLIXImportPanel
   hooks/                    # useAuth (hydrates GET /auth/me), useWatchlist
-  lib/                      # api.js (Go API client), tmdb.js (server-only!), youtube.js, communityHelpers.js
+  lib/                      # api.js (Go API client), tmdb.js (server-only!), youtube.js, catalogFilters.js, communityHelpers.js
   lib/__tests__/            # Node test runner unit tests (*.test.mjs)
 docs/superpowers/           # Design specs & implementation plans
 ```
@@ -98,7 +99,10 @@ Never import `net/http` or `database/sql` inside `internal/domain` or `internal/
 - `FilmStore.Search` uses 2-tier search:
   1. **Tier 1**: MySQL FULLTEXT `BOOLEAN MODE` with **InnoDB default stopwords** (`the`, `of`, `in`, `a`, `to`, `for`, etc.) and tokens `< 3` chars stripped so titles like `"the sixth"` match `"The Sixth Sense"`.
   2. **Tier 2 fallback** (when Tier 1 returns 0 rows): compact alphanumeric title match (`REPLACE(LOWER(title), ...)` stripping spaces/hyphens/colons/apostrophes/dots) so `"avengers end game"` matches `"Avengers: Endgame"` and `"spiderman"` matches `"Spider-Man"`.
-- `GET /films` supports `sort=recent` (`ORDER BY f.published_at DESC, f.id DESC`, backed by `idx_films_licensed_published`) and `skip_total=1` (skips `SELECT COUNT(*)` for non-paginated callers like homepage).
+- `GET /genres?type=film|series` returns distinct genres with counts and `Cache-Control: public, max-age=300, stale-while-revalidate=600`.
+- Whitelisted `sort` modes: `GET /films` supports `year` (default), `recent` (`ORDER BY f.published_at DESC, f.id DESC`, backed by `idx_films_licensed_published`), `rating`, `popular`, and `title`, plus `skip_total=1` (skips `SELECT COUNT(*)` for non-paginated callers like homepage); `GET /series` supports default (`id DESC`), `recent`, `year`, `rating`, `popular`, and `title`.
+- `GET /films/{slug}/related` and `GET /series/{slug}/related` return genre-overlap recommendations backed 100% by local MySQL.
+- `GET /api/tmdb` performs a single enriched TMDB call via `append_to_response`, returning `directors`, `cast`, `certification`, `trailerKey`, `collection`, and `runtime` behind a 500-entry bounded in-memory cache.
 
 ---
 
@@ -121,7 +125,7 @@ Never import `net/http` or `database/sql` inside `internal/domain` or `internal/
 
 1. **TMDB API keys live in `frontend/.env.local`**, NOT only root `.env` — Next.js only reads `frontend/.env.local`. Never print or commit actual keys/cookies.
 2. **Client bundle safety**: Never import `frontend/lib/tmdb.js` from a `'use client'` component (e.g., `HeroSection.jsx`) because `tmdb.js` instantiates `TMDBKeyManager` at module top level.
-3. **`useSearchParams()` in Next.js 14**: Any page using `useSearchParams()` (`/search`, `/login`, `/lists`) MUST wrap the inner component in `<Suspense>` or `npm run build` will fail.
+3. **`useSearchParams()` in Next.js 14**: Any page using `useSearchParams()` (`/films`, `/series`, `/search`, `/login`, `/lists`) MUST wrap the inner component in `<Suspense>` or `npm run build` will fail.
 4. **Next.js `images.unoptimized: true`**: Keep `unoptimized: true` in `frontend/next.config.js` so TMDB CDN posters load directly without Node.js CPU re-encoding.
 5. **Dev server after `npm run build`**: Running `npm run build` while `npm run dev` is active invalidates `.next/`; always restart `npm run dev` afterwards.
 6. **CORS methods & headers**: `internal/router/cors.go` MUST allow `GET, POST, PUT, PATCH, DELETE, OPTIONS`, `Access-Control-Allow-Credentials: true`, and headers `Content-Type, X-Admin-Key` (`Authorization` was dropped with `maru_session` cookie-only auth).
