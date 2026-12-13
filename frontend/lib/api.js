@@ -219,6 +219,11 @@ export const catalog = {
     return fetchAPI(`/films?${queryString}`);
   },
 
+  async genres(type = 'film') {
+    const qs = buildQuery({ type: type || 'film' });
+    return fetchAPI(`/genres${qs}`);
+  },
+
   async listWithPagination(params = {}) {
     const limit = params.limit || 24;
     const page = Math.max(1, params.page || 1);
@@ -227,6 +232,9 @@ export const catalog = {
       limit,
       offset,
       ...(params.genre && { genre: params.genre }),
+      ...(params.year && { year: params.year }),
+      ...(params.year_from && { year_from: params.year_from }),
+      ...(params.year_to && { year_to: params.year_to }),
       ...(params.sort && { sort: params.sort }),
     }).toString();
 
@@ -246,6 +254,10 @@ export const catalog = {
 
   async getBySlug(slug) {
     return fetchAPI(`/films/${slug}`);
+  },
+
+  async related(slug, limit = 12) {
+    return fetchAPI(`/films/${encodeURIComponent(slug)}/related?limit=${encodeURIComponent(limit)}`);
   },
 
   async search(query) {
@@ -279,10 +291,15 @@ export const series = {
     return fetchAPI(endpoint);
   },
 
-  async listWithPagination({ limit = 24, page = 1, genre, q } = {}) {
-    const offset = (page - 1) * limit;
-    const params = new URLSearchParams({ limit, offset, page });
+  async listWithPagination({ limit = 24, page = 1, genre, year, year_from, year_to, sort, q } = {}) {
+    const safePage = Math.max(1, page || 1);
+    const offset = (safePage - 1) * limit;
+    const params = new URLSearchParams({ limit, offset, page: safePage });
     if (genre) params.append('genre', genre);
+    if (year) params.append('year', year);
+    if (year_from) params.append('year_from', year_from);
+    if (year_to) params.append('year_to', year_to);
+    if (sort) params.append('sort', sort);
     if (q) params.append('q', q);
 
     const { data, headers } = await fetchAPI(`/series?${params.toString()}`, { includeHeaders: true });
@@ -293,7 +310,7 @@ export const series = {
     return {
       series: data || [],
       total,
-      page,
+      page: safePage,
       limit,
       totalPages,
     };
@@ -301,6 +318,10 @@ export const series = {
 
   async getBySlug(slug) {
     return fetchAPI(`/series/${slug}`);
+  },
+
+  async related(slug, limit = 12) {
+    return fetchAPI(`/series/${encodeURIComponent(slug)}/related?limit=${encodeURIComponent(limit)}`);
   },
 
   async getSeasonEpisodes(slug, season) {

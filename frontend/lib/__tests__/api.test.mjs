@@ -1,6 +1,6 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { APIError, auth, account, catalog, watchlist, mergeSearchResults } from '../api.js';
+import { APIError, auth, account, catalog, series, watchlist, mergeSearchResults } from '../api.js';
 
 describe('APIError', () => {
   it('creates an APIError instance with status and data', () => {
@@ -434,5 +434,147 @@ describe('catalog API skip_total behavior', () => {
     assert.equal(parsed.searchParams.has('skip_total'), false);
     assert.equal(result.total, 48);
     assert.equal(result.totalPages, 2);
+  });
+});
+
+describe('discovery catalog and series API', () => {
+  let originalFetch;
+
+  beforeEach(() => {
+    originalFetch = global.fetch;
+  });
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+  });
+
+  it('catalog.genres hits /api/genres?type=series and defaults to film', async () => {
+    const urls = [];
+    global.fetch = async (url) => {
+      urls.push(url);
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: (n) => (n.toLowerCase() === 'content-type' ? 'application/json' : null) },
+        json: async () => [{ slug: 'action', name: 'Action', count: 12 }],
+      };
+    };
+
+    const seriesGenres = await catalog.genres('series');
+    const filmGenres = await catalog.genres();
+
+    assert.equal(urls[0], '/api/genres?type=series');
+    assert.equal(urls[1], '/api/genres?type=film');
+    assert.equal(seriesGenres[0].slug, 'action');
+    assert.equal(filmGenres[0].slug, 'action');
+  });
+
+  it('catalog.listWithPagination sends page, genre, year_from, year_to, and sort params', async () => {
+    let calledUrl;
+    global.fetch = async (url) => {
+      calledUrl = url;
+      return {
+        ok: true,
+        status: 200,
+        headers: {
+          get: (n) => {
+            if (n.toLowerCase() === 'content-type') return 'application/json';
+            if (n.toLowerCase() === 'x-total-count') return '60';
+            return null;
+          },
+        },
+        json: async () => [{ slug: 'dune-2021' }],
+      };
+    };
+
+    await catalog.listWithPagination({
+      page: 2,
+      genre: 'action',
+      year_from: 2020,
+      year_to: 2023,
+      sort: 'rating',
+    });
+
+    const parsed = new URL(calledUrl, 'http://localhost');
+    assert.equal(parsed.pathname, '/api/films');
+    assert.equal(parsed.searchParams.get('limit'), '24');
+    assert.equal(parsed.searchParams.get('offset'), '24');
+    assert.equal(parsed.searchParams.get('genre'), 'action');
+    assert.equal(parsed.searchParams.get('year_from'), '2020');
+    assert.equal(parsed.searchParams.get('year_to'), '2023');
+    assert.equal(parsed.searchParams.get('sort'), 'rating');
+  });
+
+  it('catalog.related hits /api/films/{slug}/related?limit=...', async () => {
+    let calledUrl;
+    global.fetch = async (url) => {
+      calledUrl = url;
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: (n) => (n.toLowerCase() === 'content-type' ? 'application/json' : null) },
+        json: async () => [{ slug: 'blade-runner-2049' }],
+      };
+    };
+
+    const related = await catalog.related('dune-2021', 8);
+    assert.equal(calledUrl, '/api/films/dune-2021/related?limit=8');
+    assert.equal(related[0].slug, 'blade-runner-2049');
+  });
+
+  it('series.related hits /api/series/{slug}/related?limit=...', async () => {
+    let calledUrl;
+    global.fetch = async (url) => {
+      calledUrl = url;
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: (n) => (n.toLowerCase() === 'content-type' ? 'application/json' : null) },
+        json: async () => [{ slug: '1899-2022' }],
+      };
+    };
+
+    const related = await series.related('dark-2017', 8);
+    assert.equal(calledUrl, '/api/series/dark-2017/related?limit=8');
+    assert.equal(related[0].slug, '1899-2022');
+  });
+
+  it('series.listWithPagination forwards year_from, year_to, sort, genre, and q', async () => {
+    let calledUrl;
+    global.fetch = async (url) => {
+      calledUrl = url;
+      return {
+        ok: true,
+        status: 200,
+        headers: {
+          get: (n) => {
+            if (n.toLowerCase() === 'content-type') return 'application/json';
+            if (n.toLowerCase() === 'x-total-count') return '30';
+            return null;
+          },
+        },
+        json: async () => [{ slug: 'dark-2017' }],
+      };
+    };
+
+    await series.listWithPagination({
+      limit: 24,
+      page: 2,
+      genre: 'sci-fi',
+      year_from: 2015,
+      year_to: 2022,
+      sort: 'rating',
+      q: 'dark',
+    });
+
+    const parsed = new URL(calledUrl, 'http://localhost');
+    assert.equal(parsed.pathname, '/api/series');
+    assert.equal(parsed.searchParams.get('limit'), '24');
+    assert.equal(parsed.searchParams.get('offset'), '24');
+    assert.equal(parsed.searchParams.get('genre'), 'sci-fi');
+    assert.equal(parsed.searchParams.get('year_from'), '2015');
+    assert.equal(parsed.searchParams.get('year_to'), '2022');
+    assert.equal(parsed.searchParams.get('sort'), 'rating');
+    assert.equal(parsed.searchParams.get('q'), 'dark');
   });
 });
