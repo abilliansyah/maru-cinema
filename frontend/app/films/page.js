@@ -83,6 +83,7 @@ function FilmsCatalogContent() {
 
   useEffect(() => {
     let active = true;
+    let redirected = false;
     setLoading(true);
     setError('');
 
@@ -97,21 +98,29 @@ function FilmsCatalogContent() {
       })
       .then((res) => {
         if (!active) return;
+        const nextTotalPages = res.totalPages || 1;
+        if (res.totalPages >= 1 && state.page > res.totalPages) {
+          redirected = true;
+          const next = applyFilterPatch(state, { page: res.totalPages });
+          const qs = buildCatalogQuery(next);
+          router.replace(qs ? `/films?${qs}` : '/films', { scroll: false });
+          return;
+        }
         setFilms(res.films || []);
-        setTotalPages(res.totalPages || 1);
+        setTotalPages(nextTotalPages);
         setTotalCount(res.total || 0);
       })
       .catch((err) => {
         if (active) setError(err.message || 'Gagal memuat film');
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (active && !redirected) setLoading(false);
       });
 
     return () => {
       active = false;
     };
-  }, [state.page, state.genre, state.yearFrom, state.yearTo, state.sort, reloadKey]);
+  }, [state, router, reloadKey]);
 
   const updateFilters = useCallback(
     (patch) => {
@@ -127,8 +136,9 @@ function FilmsCatalogContent() {
   }, [updateFilters]);
 
   const handlePageChange = (newPage) => {
-    if (newPage < 1 || newPage > totalPages || newPage === state.page) return;
-    updateFilters({ page: newPage });
+    const targetPage = Math.max(1, Math.min(totalPages, newPage));
+    if (targetPage === state.page) return;
+    updateFilters({ page: targetPage });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -172,7 +182,7 @@ function FilmsCatalogContent() {
               <h1 className="text-3xl font-bold text-white tracking-tight">Katalog Film</h1>
               <p className="text-zinc-400 text-sm mt-1">Koleksi film terlengkap berkualitas HD</p>
             </div>
-            {totalCount > 0 && !loading && (
+            {totalCount > 0 && films.length > 0 && !loading && (
               <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-[#14181c] border border-white/[0.08] text-xs text-zinc-400 whitespace-nowrap tabular-nums">
                 <span className="font-semibold text-rose-400">{startRecord}–{endRecord}</span>
                 {' '}dari{' '}
@@ -188,6 +198,7 @@ function FilmsCatalogContent() {
             selectedYearPreset={state.yearPreset}
             selectedSort={state.sort}
             sortOptions={FILM_SORT_OPTIONS}
+            hasActiveFilter={hasActiveFilter}
             onGenreChange={(slug) => updateFilters({ genre: slug })}
             onYearChange={(presetId) => updateFilters({ yearPreset: presetId })}
             onSortChange={(sort) => updateFilters({ sort })}

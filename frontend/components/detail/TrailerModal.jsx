@@ -2,33 +2,7 @@
 
 import { useEffect } from 'react';
 import { X } from '@phosphor-icons/react';
-
-const YOUTUBE_KEY_PATTERN = /^[a-zA-Z0-9_-]{6,20}$/;
-
-function resolveEmbedSrc(youtubeKey, embedUrl) {
-  if (typeof youtubeKey === 'string') {
-    const trimmedKey = youtubeKey.trim();
-    if (YOUTUBE_KEY_PATTERN.test(trimmedKey)) {
-      return `https://www.youtube-nocookie.com/embed/${trimmedKey}?autoplay=1&rel=0`;
-    }
-  }
-
-  if (typeof embedUrl === 'string') {
-    const trimmedUrl = embedUrl.trim();
-    if (trimmedUrl) {
-      try {
-        const parsed = new URL(trimmedUrl);
-        if (parsed.protocol === 'https:') {
-          return parsed.toString();
-        }
-      } catch {
-        return null;
-      }
-    }
-  }
-
-  return null;
-}
+import { resolveTrailerEmbed } from '@/lib/youtube';
 
 export default function TrailerModal({
   isOpen,
@@ -37,7 +11,7 @@ export default function TrailerModal({
   youtubeKey = null,
   embedUrl = null,
 }) {
-  const embedSrc = resolveEmbedSrc(youtubeKey, embedUrl);
+  const embedSrc = resolveTrailerEmbed({ youtubeKey, embedUrl, autoplay: true });
   const shouldShow = Boolean(isOpen && embedSrc);
 
   useEffect(() => {

@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { findYouTubeTrailer } from '../youtube.js';
+import {
+  findYouTubeTrailer,
+  hasValidTrailer,
+  resolveTrailerEmbed,
+} from '../youtube.js';
 
 test('findYouTubeTrailer returns null without calling fetchImpl for empty or whitespace title', async () => {
   let called = false;
@@ -47,4 +51,65 @@ test('findYouTubeTrailer returns null on non-OK HTTP status and network errors',
     throw new Error('Network failure');
   };
   assert.equal(await findYouTubeTrailer('Dune', 2026, 'series', errorFetch), null);
+});
+
+test('resolveTrailerEmbed resolves valid youtubeKey with and without autoplay', () => {
+  assert.equal(
+    resolveTrailerEmbed({ youtubeKey: 'dQw4w9WgXcQ' }),
+    'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0'
+  );
+  assert.equal(
+    resolveTrailerEmbed({ youtubeKey: '  dQw4w9WgXcQ  ', autoplay: true }),
+    'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=1&rel=0'
+  );
+  assert.equal(hasValidTrailer({ youtubeKey: 'dQw4w9WgXcQ' }), true);
+});
+
+test('resolveTrailerEmbed normalizes allowlisted YouTube watch, youtu.be, embed, and shorts URLs', () => {
+  assert.equal(
+    resolveTrailerEmbed({ embedUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=12s' }),
+    'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0'
+  );
+  assert.equal(
+    resolveTrailerEmbed({ embedUrl: 'https://youtu.be/dQw4w9WgXcQ?si=test', autoplay: true }),
+    'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=1&rel=0'
+  );
+  assert.equal(
+    resolveTrailerEmbed({ embedUrl: 'https://youtube.com/embed/dQw4w9WgXcQ' }),
+    'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0'
+  );
+  assert.equal(
+    resolveTrailerEmbed({ embedUrl: 'https://m.youtube.com/shorts/dQw4w9WgXcQ' }),
+    'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0'
+  );
+  assert.equal(
+    resolveTrailerEmbed({ embedUrl: 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ' }),
+    'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0'
+  );
+});
+
+test('resolveTrailerEmbed allows player.vimeo.com/video/ URLs and rejects other Vimeo paths', () => {
+  assert.equal(
+    resolveTrailerEmbed({ embedUrl: 'https://player.vimeo.com/video/123456789?h=abcdef' }),
+    'https://player.vimeo.com/video/123456789?h=abcdef'
+  );
+  assert.equal(
+    resolveTrailerEmbed({ embedUrl: 'https://player.vimeo.com/video/' }),
+    null
+  );
+  assert.equal(
+    resolveTrailerEmbed({ embedUrl: 'https://player.vimeo.com/other/123456789' }),
+    null
+  );
+});
+
+test('resolveTrailerEmbed rejects arbitrary hosts, non-https schemes, and malformed YouTube URLs', () => {
+  assert.equal(resolveTrailerEmbed({ embedUrl: 'https://evil.example.com/embed/123' }), null);
+  assert.equal(resolveTrailerEmbed({ embedUrl: 'javascript:alert(1)' }), null);
+  assert.equal(resolveTrailerEmbed({ embedUrl: 'http://www.youtube.com/watch?v=dQw4w9WgXcQ' }), null);
+  assert.equal(resolveTrailerEmbed({ embedUrl: 'https://www.youtube.com/watch?v=bad' }), null);
+  assert.equal(resolveTrailerEmbed({ embedUrl: 'https://www.youtube.com/results?search_query=trailer' }), null);
+  assert.equal(resolveTrailerEmbed({ embedUrl: 'https://youtu.be/' }), null);
+  assert.equal(resolveTrailerEmbed({ youtubeKey: 'short', embedUrl: 'not-a-url' }), null);
+  assert.equal(hasValidTrailer({ embedUrl: 'https://evil.example.com/embed' }), false);
 });

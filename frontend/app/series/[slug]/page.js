@@ -8,6 +8,7 @@ import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import { logs, series, watchlist } from '@/lib/api';
 import { genreNameToSlug } from '@/lib/catalogFilters';
+import { hasValidTrailer } from '@/lib/youtube';
 import { useAuth } from '@/hooks/useAuth';
 import MediaActionBar from '@/components/community/MediaActionBar';
 import CommunityReviewsSection from '@/components/community/CommunityReviewsSection';
@@ -37,23 +38,6 @@ import {
   PictureInPicture,
   BookmarkSimple,
 } from '@phosphor-icons/react';
-
-const YOUTUBE_KEY_PATTERN = /^[a-zA-Z0-9_-]{6,20}$/;
-
-function hasValidTrailer(youtubeKey, embedUrl) {
-  if (typeof youtubeKey === 'string' && YOUTUBE_KEY_PATTERN.test(youtubeKey.trim())) {
-    return true;
-  }
-  if (typeof embedUrl === 'string' && embedUrl.trim()) {
-    try {
-      const parsed = new URL(embedUrl.trim());
-      return parsed.protocol === 'https:';
-    } catch {
-      return false;
-    }
-  }
-  return false;
-}
 
 export default function SeriesDetailPage() {
   const params = useParams();
@@ -131,6 +115,14 @@ export default function SeriesDetailPage() {
     setRelatedSeries([]);
     setTrailerModalOpen(false);
     setRelatedLoading(true);
+    setActiveEpisode(null);
+    setStreamURL(null);
+    setSubtitles([]);
+    setActiveSubtitleText('');
+    setPlayerLoading(false);
+    setPlayerError('');
+    setCommunityStats(null);
+    setLogModalOpen(false);
 
     series.getBySlug(slug)
       .then((data) => {
@@ -598,7 +590,10 @@ export default function SeriesDetailPage() {
   const currentSeasonData = seriesData.seasons?.find((s) => s.season_number === activeSeason) || seriesData.seasons?.[0];
   const episodesList = currentSeasonData?.episodes || [];
   const heroBackdrop = seriesData.backdrop_path || tmdb?.backdropUrl || null;
-  const hasTrailer = hasValidTrailer(tmdb?.trailerKey, seriesData.trailer_url);
+  const hasTrailer = hasValidTrailer({
+    youtubeKey: tmdb?.trailerKey,
+    embedUrl: seriesData.trailer_url,
+  });
 
   return (
     <>

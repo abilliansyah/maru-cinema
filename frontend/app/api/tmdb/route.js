@@ -73,7 +73,18 @@ export async function GET(request) {
     const voteCount = result.vote_count || 0;
 
     // 2. Single enriched TMDB call via append_to_response
-    const detailData = await getMediaDetailRich(type, tmdbId).catch(() => ({}));
+    let detailData = {};
+    let detailOk = true;
+    try {
+      const rich = await getMediaDetailRich(type, tmdbId);
+      if (rich && typeof rich === 'object') {
+        detailData = rich;
+      } else {
+        detailOk = false;
+      }
+    } catch {
+      detailOk = false;
+    }
 
     const backdropPath = detailData?.backdrop_path || result.backdrop_path || null;
     const runtime =
@@ -99,7 +110,9 @@ export async function GET(request) {
       collection: extractCollection(detailData),
     };
 
-    setCache(cacheKey, payload);
+    if (detailOk) {
+      setCache(cacheKey, payload);
+    }
     return NextResponse.json(payload);
   } catch (err) {
     console.error('TMDB API Error:', err);

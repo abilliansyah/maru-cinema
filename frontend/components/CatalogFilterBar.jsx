@@ -9,12 +9,16 @@ export default function CatalogFilterBar({
   selectedYearPreset = '',
   selectedSort = '',
   sortOptions = [],
+  hasActiveFilter,
   onGenreChange,
   onYearChange,
   onSortChange,
   onReset,
 }) {
-  const hasActiveFilter = Boolean(selectedGenre || selectedYearPreset || selectedSort);
+  const showReset =
+    hasActiveFilter !== undefined
+      ? Boolean(hasActiveFilter)
+      : Boolean(selectedGenre || selectedYearPreset || selectedSort);
 
   return (
     <section
@@ -55,7 +59,7 @@ export default function CatalogFilterBar({
             ))}
           </select>
 
-          {hasActiveFilter && (
+          {showReset && (
             <button
               type="button"
               onClick={() => onReset?.()}

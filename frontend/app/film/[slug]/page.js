@@ -16,6 +16,7 @@ import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import { catalog, logs } from '@/lib/api';
 import { genreNameToSlug } from '@/lib/catalogFilters';
+import { resolveTrailerEmbed } from '@/lib/youtube';
 import { useAuth } from '@/hooks/useAuth';
 import { useWatchlist } from '@/hooks/useWatchlist';
 import MediaActionBar from '@/components/community/MediaActionBar';
@@ -23,31 +24,6 @@ import CommunityReviewsSection from '@/components/community/CommunityReviewsSect
 import CastCarousel from '@/components/detail/CastCarousel';
 import TrailerModal from '@/components/detail/TrailerModal';
 import RelatedMediaRow from '@/components/detail/RelatedMediaRow';
-
-const YOUTUBE_KEY_PATTERN = /^[a-zA-Z0-9_-]{6,20}$/;
-
-function resolveTrailerEmbed(youtubeKey, embedUrl) {
-  if (typeof youtubeKey === 'string') {
-    const trimmedKey = youtubeKey.trim();
-    if (YOUTUBE_KEY_PATTERN.test(trimmedKey)) {
-      return `https://www.youtube-nocookie.com/embed/${trimmedKey}?rel=0`;
-    }
-  }
-  if (typeof embedUrl === 'string') {
-    const trimmedUrl = embedUrl.trim();
-    if (trimmedUrl) {
-      try {
-        const parsed = new URL(trimmedUrl);
-        if (parsed.protocol === 'https:') {
-          return parsed.toString();
-        }
-      } catch {
-        return null;
-      }
-    }
-  }
-  return null;
-}
 
 /* ─── Skeleton ─────────────────────────────────────────────────────────── */
 function FilmDetailSkeleton() {
@@ -141,6 +117,8 @@ export default function FilmDetailPage() {
     setRelatedFilms([]);
     setTrailerModalOpen(false);
     setRelatedLoading(true);
+    setCommunityStats(null);
+    setLogModalOpen(false);
 
     async function fetchFilm() {
       try {
@@ -242,7 +220,10 @@ export default function FilmDetailPage() {
   const posterSrc = film.poster_url || film.poster_path || null;
   const heroBackdrop = tmdb?.backdropUrl || null;
   const effectiveRuntime = film.runtime_min || tmdb?.runtime || 0;
-  const resolvedTrailerEmbed = resolveTrailerEmbed(tmdb?.trailerKey, film.trailer_url);
+  const resolvedTrailerEmbed = resolveTrailerEmbed({
+    youtubeKey: tmdb?.trailerKey,
+    embedUrl: film.trailer_url,
+  });
   const hasTrailer = Boolean(resolvedTrailerEmbed);
   const displayRating =
     tmdb?.rating ||
