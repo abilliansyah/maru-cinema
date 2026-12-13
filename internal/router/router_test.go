@@ -62,6 +62,10 @@ func (m *mockFilmRepo) Search(ctx context.Context, query string, limit int) ([]d
 	return []domain.Film{m.film}, nil
 }
 
+func (m *mockFilmRepo) ListGenres(ctx context.Context, mediaType string) ([]domain.GenreWithCount, error) {
+	return nil, nil
+}
+
 type mockSigner struct{}
 
 func (s *mockSigner) Sign(ctx context.Context, film domain.Film, ttl time.Duration) (domain.PlaybackInfo, error) {

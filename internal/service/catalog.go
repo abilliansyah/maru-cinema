@@ -1,6 +1,10 @@
 package service
 
-import "context"
+import (
+	"context"
+
+	"github.com/abilliansyah/film-api/internal/domain"
+)
 
 // CatalogService serves the read side of the film catalog.
 type CatalogService struct {
@@ -45,4 +49,13 @@ func (s *CatalogService) SearchFilms(ctx context.Context, query string, limit in
 		return nil, err
 	}
 	return toFilmViews(films), nil
+}
+
+// ListGenres returns genres with published item counts for "film" or "series".
+// Any mediaType other than "series" defaults to "film".
+func (s *CatalogService) ListGenres(ctx context.Context, mediaType string) ([]domain.GenreWithCount, error) {
+	if mediaType != "series" {
+		mediaType = "film"
+	}
+	return s.films.ListGenres(ctx, mediaType)
 }

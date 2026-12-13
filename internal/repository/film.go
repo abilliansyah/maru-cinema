@@ -96,9 +96,20 @@ func buildFilmFilterClauses(filter service.FilmFilter) (joins string, where stri
 // List returns published films matching the filter.
 func (s *FilmStore) List(ctx context.Context, filter service.FilmFilter) ([]domain.Film, error) {
 	joins, where, args := buildFilmFilterClauses(filter)
-	orderBy := " ORDER BY f.release_year DESC, f.published_at DESC"
-	if filter.Sort == "recent" {
+	var orderBy string
+	switch filter.Sort {
+	case "recent":
 		orderBy = " ORDER BY f.published_at DESC, f.id DESC"
+	case "rating":
+		orderBy = " ORDER BY COALESCE(f.vote_average, 0) DESC, f.release_year DESC, f.id DESC"
+	case "popular":
+		orderBy = " ORDER BY (SELECT COUNT(*) FROM user_media_logs uml WHERE uml.media_type = 'film' AND uml.media_slug = f.slug AND (uml.watched = 1 OR uml.liked = 1)) DESC, COALESCE(f.vote_average, 0) DESC, f.id DESC"
+	case "title":
+		orderBy = " ORDER BY f.title ASC, f.id ASC"
+	case "", "year":
+		orderBy = " ORDER BY f.release_year DESC, f.published_at DESC"
+	default:
+		orderBy = " ORDER BY f.release_year DESC, f.published_at DESC"
 	}
 	query := `
 		SELECT f.id, f.slug, f.title, f.synopsis, f.poster_url, f.trailer_url, f.stream_url, f.release_year, f.runtime_min, COALESCE(f.vote_average, 7.5), f.licensed, f.published_at
@@ -132,6 +143,44 @@ func (s *FilmStore) Count(ctx context.Context, filter service.FilmFilter) (int, 
 		return 0, fmt.Errorf("counting films: %w", err)
 	}
 	return count, nil
+}
+
+// ListGenres returns genres with published item counts for "film" or "series".
+func (s *FilmStore) ListGenres(ctx context.Context, mediaType string) ([]domain.GenreWithCount, error) {
+	query := `
+		SELECT g.slug, g.name, COUNT(DISTINCT f.id) AS media_count
+		FROM genres g
+		JOIN film_genres fg ON fg.genre_id = g.id
+		JOIN films f ON f.id = fg.film_id
+		WHERE f.licensed = 1 AND f.published_at <= NOW()
+		GROUP BY g.id, g.slug, g.name
+		ORDER BY g.name ASC`
+	if mediaType == "series" {
+		query = `
+			SELECT g.slug, g.name, COUNT(DISTINCT s.id) AS media_count
+			FROM genres g
+			JOIN series_genres sg ON sg.genre_id = g.id
+			JOIN series s ON s.id = sg.series_id
+			WHERE s.licensed = 1 AND s.published_at <= NOW()
+			GROUP BY g.id, g.slug, g.name
+			ORDER BY g.name ASC`
+	}
+
+	rows, err := s.db.QueryContext(ctx, query)
+	if err != nil {
+		return nil, fmt.Errorf("listing genres for %q: %w", mediaType, err)
+	}
+	defer rows.Close()
+
+	genres := make([]domain.GenreWithCount, 0)
+	for rows.Next() {
+		var g domain.GenreWithCount
+		if err := rows.Scan(&g.Slug, &g.Name, &g.Count); err != nil {
+			return nil, fmt.Errorf("scanning genre with count: %w", err)
+		}
+		genres = append(genres, g)
+	}
+	return genres, rows.Err()
 }
 
 var fulltextOperatorReplacer = strings.NewReplacer(

@@ -9,6 +9,13 @@ type Genre struct {
 	Name string `json:"name"`
 }
 
+// GenreWithCount represents a genre along with its count of published items.
+type GenreWithCount struct {
+	Slug  string `json:"slug"`
+	Name  string `json:"name"`
+	Count int    `json:"count"`
+}
+
 // Validate checks the genre's invariants.
 func (g Genre) Validate() error {
 	if g.Slug == "" {

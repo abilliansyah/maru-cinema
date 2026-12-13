@@ -2,8 +2,10 @@ package handler_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,9 +17,11 @@ import (
 )
 
 type stubFilmRepo struct {
-	films      []domain.Film
-	err        error
-	countCalls int
+	films          []domain.Film
+	genres         []domain.GenreWithCount
+	lastGenresType string
+	err            error
+	countCalls     int
 }
 
 func (s *stubFilmRepo) BySlug(ctx context.Context, slug string) (domain.Film, error) {
@@ -55,6 +59,14 @@ func (s *stubFilmRepo) Count(ctx context.Context, filter service.FilmFilter) (in
 
 func (s *stubFilmRepo) Search(ctx context.Context, query string, limit int) ([]domain.Film, error) {
 	return s.films, nil
+}
+
+func (s *stubFilmRepo) ListGenres(ctx context.Context, mediaType string) ([]domain.GenreWithCount, error) {
+	s.lastGenresType = mediaType
+	if s.err != nil {
+		return nil, s.err
+	}
+	return s.genres, nil
 }
 
 func TestCatalogHandler_GetFilm(t *testing.T) {
@@ -200,6 +212,64 @@ func TestCatalogHandler_ListFilms_SkipTotal(t *testing.T) {
 		}
 		if got := rec.Header().Get("Cache-Control"); got != wantCC {
 			t.Errorf("Cache-Control = %q, want %q", got, wantCC)
+		}
+	})
+}
+
+func TestCatalogHandler_ListGenres(t *testing.T) {
+	const wantCC = "public, max-age=300, stale-while-revalidate=600"
+
+	t.Run("GET /genres?type=film returns 200 JSON array and Cache-Control", func(t *testing.T) {
+		repo := &stubFilmRepo{
+			genres: []domain.GenreWithCount{
+				{Slug: "action", Name: "Action", Count: 12},
+				{Slug: "drama", Name: "Drama", Count: 8},
+			},
+		}
+		h := handler.NewCatalogHandler(service.NewCatalogService(repo))
+		r := chi.NewRouter()
+		h.Routes(r)
+
+		req := httptest.NewRequest(http.MethodGet, "/genres?type=film", nil)
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusOK, rec.Body.String())
+		}
+		if got := rec.Header().Get("Cache-Control"); got != wantCC {
+			t.Errorf("Cache-Control = %q, want %q", got, wantCC)
+		}
+		if repo.lastGenresType != "film" {
+			t.Errorf("lastGenresType = %q, want %q", repo.lastGenresType, "film")
+		}
+		var got []domain.GenreWithCount
+		if err := json.NewDecoder(rec.Body).Decode(&got); err != nil {
+			t.Fatalf("failed to decode genres: %v", err)
+		}
+		if len(got) != 2 || got[0].Slug != "action" || got[0].Count != 12 {
+			t.Errorf("unexpected genres: %+v", got)
+		}
+	})
+
+	t.Run("empty genres returns non-nil JSON array []", func(t *testing.T) {
+		repo := &stubFilmRepo{genres: nil}
+		h := handler.NewCatalogHandler(service.NewCatalogService(repo))
+		r := chi.NewRouter()
+		h.Routes(r)
+
+		req := httptest.NewRequest(http.MethodGet, "/genres?type=series", nil)
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
+		}
+		if repo.lastGenresType != "series" {
+			t.Errorf("lastGenresType = %q, want %q", repo.lastGenresType, "series")
+		}
+		if body := strings.TrimSpace(rec.Body.String()); body != "[]" {
+			t.Errorf("body = %q, want %q", body, "[]")
 		}
 	})
 }

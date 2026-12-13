@@ -62,6 +62,9 @@ func (s *stubFilmRepoForWatchlist) Count(ctx context.Context, filter service.Fil
 func (s *stubFilmRepoForWatchlist) Search(ctx context.Context, query string, limit int) ([]domain.Film, error) {
 	return nil, nil
 }
+func (s *stubFilmRepoForWatchlist) ListGenres(ctx context.Context, mediaType string) ([]domain.GenreWithCount, error) {
+	return nil, nil
+}
 
 type stubSeriesRepoForWatchlist struct {
 	bySlug map[string]domain.Series

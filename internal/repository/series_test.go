@@ -292,3 +292,72 @@ func TestSeriesStore_List(t *testing.T) {
 		}
 	})
 }
+
+func TestSeriesStore_List_SortModes(t *testing.T) {
+	ctx := context.Background()
+	seriesCols := []string{
+		"id", "idlix_id", "slug", "title", "original_title", "overview", "poster_path", "backdrop_path",
+		"first_air_date", "first_air_year", "number_of_seasons", "number_of_episodes",
+		"vote_average", "trailer_url", "stream_url", "licensed", "published_at",
+	}
+
+	cases := []struct {
+		name          string
+		sort          string
+		wantOrderExpr string
+	}{
+		{
+			name:          "recent",
+			sort:          "recent",
+			wantOrderExpr: `ORDER BY s\.published_at DESC, s\.id DESC`,
+		},
+		{
+			name:          "year",
+			sort:          "year",
+			wantOrderExpr: `ORDER BY s\.first_air_year DESC, s\.id DESC`,
+		},
+		{
+			name:          "rating",
+			sort:          "rating",
+			wantOrderExpr: `ORDER BY COALESCE\(s\.vote_average, 0\) DESC, s\.first_air_year DESC, s\.id DESC`,
+		},
+		{
+			name:          "popular",
+			sort:          "popular",
+			wantOrderExpr: `ORDER BY \(SELECT COUNT\(\*\) FROM user_media_logs uml WHERE uml\.media_type = 'series' AND uml\.media_slug = s\.slug AND \(uml\.watched = 1 OR uml\.liked = 1\)\) DESC, COALESCE\(s\.vote_average, 0\) DESC, s\.id DESC`,
+		},
+		{
+			name:          "title",
+			sort:          "title",
+			wantOrderExpr: `ORDER BY s\.title ASC, s\.id ASC`,
+		},
+		{
+			name:          "unknown falls back to default",
+			sort:          "bad",
+			wantOrderExpr: `ORDER BY s\.id DESC`,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			db, mock, err := sqlmock.New()
+			if err != nil {
+				t.Fatalf("failed to create sqlmock: %v", err)
+			}
+			defer db.Close()
+			store := repository.NewSeriesStore(db)
+
+			mock.ExpectQuery(`SELECT s\.id, s\.idlix_id, s\.slug, s\.title, s\.original_title, s\.overview, s\.poster_path, s\.backdrop_path, s\.first_air_date, s\.first_air_year, s\.number_of_seasons, s\.number_of_episodes, s\.vote_average, s\.trailer_url, s\.stream_url, s\.licensed, s\.published_at FROM series s WHERE s\.licensed = 1 AND s\.published_at <= NOW\(\) ` + tc.wantOrderExpr + ` LIMIT \?`).
+				WithArgs(20).
+				WillReturnRows(sqlmock.NewRows(seriesCols))
+
+			_, err = store.List(ctx, service.SeriesFilter{Sort: tc.sort, Limit: 20})
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if err := mock.ExpectationsWereMet(); err != nil {
+				t.Errorf("unmet sqlmock expectations: %v", err)
+			}
+		})
+	}
+}

@@ -457,7 +457,20 @@ func buildSeriesListQuery(filter service.SeriesFilter, countOnly bool) (string, 
 	sb.WriteString(strings.Join(where, " AND "))
 
 	if !countOnly {
-		sb.WriteString(" ORDER BY s.id DESC")
+		switch filter.Sort {
+		case "recent":
+			sb.WriteString(" ORDER BY s.published_at DESC, s.id DESC")
+		case "year":
+			sb.WriteString(" ORDER BY s.first_air_year DESC, s.id DESC")
+		case "rating":
+			sb.WriteString(" ORDER BY COALESCE(s.vote_average, 0) DESC, s.first_air_year DESC, s.id DESC")
+		case "popular":
+			sb.WriteString(" ORDER BY (SELECT COUNT(*) FROM user_media_logs uml WHERE uml.media_type = 'series' AND uml.media_slug = s.slug AND (uml.watched = 1 OR uml.liked = 1)) DESC, COALESCE(s.vote_average, 0) DESC, s.id DESC")
+		case "title":
+			sb.WriteString(" ORDER BY s.title ASC, s.id ASC")
+		default:
+			sb.WriteString(" ORDER BY s.id DESC")
+		}
 		if filter.Limit > 0 {
 			sb.WriteString(" LIMIT ?")
 			args = append(args, filter.Limit)

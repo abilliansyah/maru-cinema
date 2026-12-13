@@ -281,3 +281,128 @@ func TestFilmStore_Search(t *testing.T) {
 		}
 	})
 }
+
+func TestFilmStore_ListGenres_FilmAndSeries(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("film genres joins film_genres and films", func(t *testing.T) {
+		db, mock, err := sqlmock.New()
+		if err != nil {
+			t.Fatalf("failed to create sqlmock: %v", err)
+		}
+		defer db.Close()
+		store := repository.NewFilmStore(db)
+
+		rows := sqlmock.NewRows([]string{"slug", "name", "media_count"}).
+			AddRow("action", "Action", 42).
+			AddRow("drama", "Drama", 30)
+
+		mock.ExpectQuery(`SELECT g\.slug, g\.name, COUNT\(DISTINCT f\.id\) AS media_count FROM genres g JOIN film_genres fg ON fg\.genre_id = g\.id JOIN films f ON f\.id = fg\.film_id WHERE f\.licensed = 1 AND f\.published_at <= NOW\(\) GROUP BY g\.id, g\.slug, g\.name ORDER BY g\.name ASC`).
+			WillReturnRows(rows)
+
+		got, err := store.ListGenres(ctx, "film")
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(got) != 2 {
+			t.Fatalf("got %d genres, want 2", len(got))
+		}
+		if got[0] != (domain.GenreWithCount{Slug: "action", Name: "Action", Count: 42}) {
+			t.Errorf("got[0] = %+v, want action/Action/42", got[0])
+		}
+		if got[1] != (domain.GenreWithCount{Slug: "drama", Name: "Drama", Count: 30}) {
+			t.Errorf("got[1] = %+v, want drama/Drama/30", got[1])
+		}
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Errorf("unmet sqlmock expectations: %v", err)
+		}
+	})
+
+	t.Run("series genres joins series_genres and series", func(t *testing.T) {
+		db, mock, err := sqlmock.New()
+		if err != nil {
+			t.Fatalf("failed to create sqlmock: %v", err)
+		}
+		defer db.Close()
+		store := repository.NewFilmStore(db)
+
+		rows := sqlmock.NewRows([]string{"slug", "name", "media_count"}).
+			AddRow("crime", "Crime", 15).
+			AddRow("sci-fi", "Sci-Fi", 9)
+
+		mock.ExpectQuery(`SELECT g\.slug, g\.name, COUNT\(DISTINCT s\.id\) AS media_count FROM genres g JOIN series_genres sg ON sg\.genre_id = g\.id JOIN series s ON s\.id = sg\.series_id WHERE s\.licensed = 1 AND s\.published_at <= NOW\(\) GROUP BY g\.id, g\.slug, g\.name ORDER BY g\.name ASC`).
+			WillReturnRows(rows)
+
+		got, err := store.ListGenres(ctx, "series")
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(got) != 2 {
+			t.Fatalf("got %d genres, want 2", len(got))
+		}
+		if got[0] != (domain.GenreWithCount{Slug: "crime", Name: "Crime", Count: 15}) {
+			t.Errorf("got[0] = %+v, want crime/Crime/15", got[0])
+		}
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Errorf("unmet sqlmock expectations: %v", err)
+		}
+	})
+}
+
+func TestFilmStore_List_SortModes(t *testing.T) {
+	ctx := context.Background()
+	filmCols := []string{
+		"id", "slug", "title", "synopsis", "poster_url", "trailer_url", "stream_url",
+		"release_year", "runtime_min", "vote_average", "licensed", "published_at",
+	}
+
+	cases := []struct {
+		name          string
+		sort          string
+		wantOrderExpr string
+	}{
+		{
+			name:          "rating",
+			sort:          "rating",
+			wantOrderExpr: `ORDER BY COALESCE\(f\.vote_average, 0\) DESC, f\.release_year DESC, f\.id DESC`,
+		},
+		{
+			name:          "popular",
+			sort:          "popular",
+			wantOrderExpr: `ORDER BY \(SELECT COUNT\(\*\) FROM user_media_logs uml WHERE uml\.media_type = 'film' AND uml\.media_slug = f\.slug AND \(uml\.watched = 1 OR uml\.liked = 1\)\) DESC, COALESCE\(f\.vote_average, 0\) DESC, f\.id DESC`,
+		},
+		{
+			name:          "title",
+			sort:          "title",
+			wantOrderExpr: `ORDER BY f\.title ASC, f\.id ASC`,
+		},
+		{
+			name:          "unknown or injected falls back to default",
+			sort:          "invalid;DROP TABLE films",
+			wantOrderExpr: `ORDER BY f\.release_year DESC, f\.published_at DESC`,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			db, mock, err := sqlmock.New()
+			if err != nil {
+				t.Fatalf("failed to create sqlmock: %v", err)
+			}
+			defer db.Close()
+			store := repository.NewFilmStore(db)
+
+			mock.ExpectQuery(`SELECT f\.id, f\.slug, f\.title, f\.synopsis, f\.poster_url, f\.trailer_url, f\.stream_url, f\.release_year, f\.runtime_min, COALESCE\(f\.vote_average, 7\.5\), f\.licensed, f\.published_at FROM films f WHERE f\.licensed = 1 AND f\.published_at <= NOW\(\) ` + tc.wantOrderExpr + ` LIMIT \? OFFSET \?`).
+				WithArgs(20, 0).
+				WillReturnRows(sqlmock.NewRows(filmCols))
+
+			_, err = store.List(ctx, service.FilmFilter{Sort: tc.sort, Limit: 20})
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if err := mock.ExpectationsWereMet(); err != nil {
+				t.Errorf("unmet sqlmock expectations: %v", err)
+			}
+		})
+	}
+}

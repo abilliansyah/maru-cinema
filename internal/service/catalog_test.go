@@ -12,7 +12,9 @@ import (
 )
 
 type mockFilmRepo struct {
-	films []domain.Film
+	films             []domain.Film
+	genres            []domain.GenreWithCount
+	lastGenreMediaTyp string
 }
 
 func (m *mockFilmRepo) BySlug(_ context.Context, slug string) (domain.Film, error) {
@@ -64,6 +66,11 @@ func (m *mockFilmRepo) Search(_ context.Context, query string, limit int) ([]dom
 		}
 	}
 	return result, nil
+}
+
+func (m *mockFilmRepo) ListGenres(_ context.Context, mediaType string) ([]domain.GenreWithCount, error) {
+	m.lastGenreMediaTyp = mediaType
+	return m.genres, nil
 }
 
 func TestCatalogService(t *testing.T) {
@@ -122,5 +129,27 @@ func TestCatalogService(t *testing.T) {
 	}
 	if len(results) != 1 || results[0].Slug != "inception-2010" {
 		t.Errorf("expected 1 search result, got %d", len(results))
+	}
+
+	// 5. ListGenres defaults to film unless series
+	repo.genres = []domain.GenreWithCount{{Slug: "sci-fi", Name: "Sci-Fi", Count: 2}}
+	genres, err := catSvc.ListGenres(context.Background(), "")
+	if err != nil {
+		t.Fatalf("unexpected error listing genres: %v", err)
+	}
+	if repo.lastGenreMediaTyp != "film" || len(genres) != 1 {
+		t.Errorf("expected mediaType=film and 1 genre, got %q and %d", repo.lastGenreMediaTyp, len(genres))
+	}
+	if _, err := catSvc.ListGenres(context.Background(), "series"); err != nil {
+		t.Fatalf("unexpected error listing series genres: %v", err)
+	}
+	if repo.lastGenreMediaTyp != "series" {
+		t.Errorf("expected mediaType=series, got %q", repo.lastGenreMediaTyp)
+	}
+	if _, err := catSvc.ListGenres(context.Background(), "invalid"); err != nil {
+		t.Fatalf("unexpected error listing invalid genres: %v", err)
+	}
+	if repo.lastGenreMediaTyp != "film" {
+		t.Errorf("expected invalid mediaType to default to film, got %q", repo.lastGenreMediaTyp)
 	}
 }

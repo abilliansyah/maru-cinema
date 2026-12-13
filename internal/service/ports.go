@@ -17,6 +17,7 @@ type FilmRepository interface {
 	List(ctx context.Context, filter FilmFilter) ([]domain.Film, error)
 	Count(ctx context.Context, filter FilmFilter) (int, error)
 	Search(ctx context.Context, query string, limit int) ([]domain.Film, error)
+	ListGenres(ctx context.Context, mediaType string) ([]domain.GenreWithCount, error)
 }
 
 // FilmFilter narrows a catalog listing. It is a plain value shaped for the application layer.
@@ -51,6 +52,7 @@ type SeriesFilter struct {
 	YearFrom  int
 	YearTo    int
 	Query     string
+	Sort      string
 	Limit     int
 	Offset    int
 }

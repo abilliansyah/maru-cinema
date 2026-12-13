@@ -83,6 +83,9 @@ func (s *stubFilmRepoForWLHandler) Count(ctx context.Context, filter service.Fil
 func (s *stubFilmRepoForWLHandler) Search(ctx context.Context, query string, limit int) ([]domain.Film, error) {
 	return nil, nil
 }
+func (s *stubFilmRepoForWLHandler) ListGenres(ctx context.Context, mediaType string) ([]domain.GenreWithCount, error) {
+	return nil, nil
+}
 
 type stubSeriesRepoForWLHandler struct {
 	items map[string]domain.Series

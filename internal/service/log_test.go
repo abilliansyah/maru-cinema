@@ -118,6 +118,9 @@ func (s *stubLogFilmRepo) Count(context.Context, service.FilmFilter) (int, error
 func (s *stubLogFilmRepo) Search(context.Context, string, int) ([]domain.Film, error) {
 	return nil, nil
 }
+func (s *stubLogFilmRepo) ListGenres(context.Context, string) ([]domain.GenreWithCount, error) {
+	return nil, nil
+}
 
 type stubLogSeriesRepo struct {
 	series map[string]domain.Series

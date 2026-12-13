@@ -18,6 +18,7 @@ import (
 type stubSeriesRepo struct {
 	bySlugFn     func(ctx context.Context, slug string) (domain.Series, error)
 	getSeasonsFn func(ctx context.Context, seriesID int64) ([]domain.Season, error)
+	lastFilter   service.SeriesFilter
 }
 
 func (s *stubSeriesRepo) BySlug(ctx context.Context, slug string) (domain.Series, error) {
@@ -32,6 +33,7 @@ func (s *stubSeriesRepo) ByID(ctx context.Context, id int64) (domain.Series, err
 }
 
 func (s *stubSeriesRepo) List(ctx context.Context, filter service.SeriesFilter) ([]domain.Series, error) {
+	s.lastFilter = filter
 	return nil, nil
 }
 
@@ -159,4 +161,22 @@ func TestSeriesHandler_SeasonEpisodes_ErrorResponses(t *testing.T) {
 			t.Errorf("error = %q, want %q", body["error"], "could not load season episodes")
 		}
 	})
+}
+
+func TestSeriesHandler_List_SortParam(t *testing.T) {
+	repo := &stubSeriesRepo{}
+	h := NewSeriesHandler(service.NewSeriesService(repo, nil), nil)
+	r := chi.NewRouter()
+	h.Routes(r)
+
+	req := httptest.NewRequest(http.MethodGet, "/series?sort=rating", nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
+	}
+	if repo.lastFilter.Sort != "rating" {
+		t.Errorf("filter.Sort = %q, want %q", repo.lastFilter.Sort, "rating")
+	}
 }

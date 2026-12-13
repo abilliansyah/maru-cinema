@@ -76,6 +76,7 @@ func (h *SeriesHandler) list(w http.ResponseWriter, r *http.Request) {
 	filter := service.SeriesFilter{
 		GenreSlug: r.URL.Query().Get("genre"),
 		Query:     r.URL.Query().Get("q"),
+		Sort:      strings.TrimSpace(r.URL.Query().Get("sort")),
 		YearFrom:  yearFrom,
 		YearTo:    yearTo,
 		Limit:     limit,

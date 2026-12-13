@@ -31,6 +31,7 @@ func (h *CatalogHandler) Routes(r chi.Router) {
 	r.Get("/films", h.list)
 	r.Get("/films/{slug}", h.get)
 	r.Get("/search", h.search)
+	r.Get("/genres", h.genres)
 }
 
 func (h *CatalogHandler) list(w http.ResponseWriter, r *http.Request) {
@@ -95,6 +96,20 @@ func (h *CatalogHandler) search(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, toFilmResponses(films))
+}
+
+func (h *CatalogHandler) genres(w http.ResponseWriter, r *http.Request) {
+	mediaType := strings.TrimSpace(r.URL.Query().Get("type"))
+	genres, err := h.catalog.ListGenres(r.Context(), mediaType)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not list genres")
+		return
+	}
+	if genres == nil {
+		genres = []domain.GenreWithCount{}
+	}
+	w.Header().Set("Cache-Control", "public, max-age=300, stale-while-revalidate=600")
+	writeJSON(w, http.StatusOK, genres)
 }
 
 func atoiDefault(s string, fallback int) int {
