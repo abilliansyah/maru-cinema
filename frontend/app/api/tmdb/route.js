@@ -1,8 +1,41 @@
 import { NextResponse } from 'next/server';
-import { searchMedia, getMediaDetail, getMediaImages, TMDB_IMAGE_BASE_URL } from '@/lib/tmdb';
+import {
+  searchMedia,
+  getMediaDetailRich,
+  pickBestLogoUrl,
+  extractDirectors,
+  extractTopCast,
+  extractCertification,
+  extractYouTubeTrailerKey,
+  extractCollection,
+  TMDB_IMAGE_BASE_URL,
+} from '@/lib/tmdb';
 
-// In-memory cache for fast repeated lookups
+// Bounded in-memory cache for fast repeated lookups
+const MAX_CACHE_ENTRIES = 500;
 const cache = new Map();
+
+function setCache(key, value) {
+  if (!cache.has(key) && cache.size >= MAX_CACHE_ENTRIES) {
+    const oldestKey = cache.keys().next().value;
+    if (oldestKey !== undefined) {
+      cache.delete(oldestKey);
+    }
+  }
+  cache.set(key, value);
+}
+
+const EMPTY_FALLBACK = {
+  rating: null,
+  tagline: '',
+  logoUrl: null,
+  backdropUrl: null,
+  certification: null,
+  directors: [],
+  cast: [],
+  trailerKey: null,
+  collection: null,
+};
 
 export async function GET(request) {
   const { searchParams } = new URL(request.url);
@@ -31,45 +64,46 @@ export async function GET(request) {
     const result = searchData.results?.[0];
 
     if (!result) {
-      const fallback = { rating: null, tagline: '', logoUrl: null };
-      cache.set(cacheKey, fallback);
-      return NextResponse.json(fallback);
+      setCache(cacheKey, EMPTY_FALLBACK);
+      return NextResponse.json(EMPTY_FALLBACK);
     }
 
     const tmdbId = result.id;
     const rating = result.vote_average ? parseFloat(result.vote_average.toFixed(1)) : null;
     const voteCount = result.vote_count || 0;
 
-    // 2. Fetch details for tagline & images (logos) with Auto-Rotation
-    const [detailData, imagesData] = await Promise.all([
-      getMediaDetail(type, tmdbId).catch(() => ({})),
-      getMediaImages(type, tmdbId).catch(() => ({ logos: [] })),
-    ]);
+    // 2. Single enriched TMDB call via append_to_response
+    const detailData = await getMediaDetailRich(type, tmdbId).catch(() => ({}));
 
-    const tagline = detailData?.tagline || '';
-    let logoUrl = null;
-
-    const logos = imagesData?.logos || [];
-    const bestLogo = logos.find((l) => l.iso_639_1 === 'en') || logos[0];
-    if (bestLogo && bestLogo.file_path) {
-      logoUrl = `${TMDB_IMAGE_BASE_URL}/w500${bestLogo.file_path}`;
-    }
+    const backdropPath = detailData?.backdrop_path || result.backdrop_path || null;
+    const runtime =
+      typeof detailData?.runtime === 'number' && detailData.runtime > 0
+        ? detailData.runtime
+        : Array.isArray(detailData?.episode_run_time) && detailData.episode_run_time.length > 0
+          ? detailData.episode_run_time[0]
+          : null;
 
     const payload = {
       tmdbId,
       rating: rating > 0 ? rating : null,
       voteCount,
-      tagline,
-      logoUrl,
-      backdropUrl: result.backdrop_path ? `${TMDB_IMAGE_BASE_URL}/original${result.backdrop_path}` : null,
+      tagline: detailData?.tagline || '',
+      logoUrl: pickBestLogoUrl(detailData?.images?.logos),
+      backdropUrl: backdropPath ? `${TMDB_IMAGE_BASE_URL}/original${backdropPath}` : null,
       title: result.title || result.name || title,
+      runtime,
+      certification: extractCertification(detailData, type),
+      directors: extractDirectors(detailData, type),
+      cast: extractTopCast(detailData),
+      trailerKey: extractYouTubeTrailerKey(detailData),
+      collection: extractCollection(detailData),
     };
 
-    cache.set(cacheKey, payload);
+    setCache(cacheKey, payload);
     return NextResponse.json(payload);
   } catch (err) {
     console.error('TMDB API Error:', err);
-    return NextResponse.json({ rating: null, tagline: '', logoUrl: null });
+    return NextResponse.json(EMPTY_FALLBACK);
   }
 }
 

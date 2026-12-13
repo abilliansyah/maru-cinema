@@ -1,6 +1,15 @@
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { TMDBKeyManager, upgradeTMDBImageUrl, pickBestLogoUrl } from '../tmdb.js';
+import {
+  TMDBKeyManager,
+  upgradeTMDBImageUrl,
+  pickBestLogoUrl,
+  extractDirectors,
+  extractTopCast,
+  extractCertification,
+  extractYouTubeTrailerKey,
+  extractCollection,
+} from '../tmdb.js';
 
 describe('TMDBKeyManager', () => {
   beforeEach(() => {
@@ -112,5 +121,270 @@ describe('pickBestLogoUrl', () => {
 
   it('returns null when entries lack file_path', () => {
     assert.equal(pickBestLogoUrl([{ iso_639_1: 'en', file_path: '' }]), null);
+  });
+});
+
+describe('extractDirectors', () => {
+  it('returns Director names for movie', () => {
+    const detail = {
+      credits: {
+        crew: [
+          { name: 'Anthony Russo', job: 'Director' },
+          { name: 'Joe Russo', job: 'Director' },
+          { name: 'Kevin Feige', job: 'Producer' },
+        ],
+      },
+    };
+    assert.deepEqual(extractDirectors(detail, 'movie'), ['Anthony Russo', 'Joe Russo']);
+  });
+
+  it('returns created_by names for tv', () => {
+    const detail = {
+      created_by: [{ name: 'Vince Gilligan' }, { name: 'Peter Gould' }],
+      credits: {
+        crew: [{ name: 'Someone Else', job: 'Executive Producer' }],
+      },
+    };
+    assert.deepEqual(extractDirectors(detail, 'tv'), ['Vince Gilligan', 'Peter Gould']);
+  });
+
+  it('falls back to Executive Producer (max 3) for tv when created_by is empty', () => {
+    const detail = {
+      created_by: [],
+      credits: {
+        crew: [
+          { name: 'EP One', job: 'Executive Producer' },
+          { name: 'EP Two', job: 'Executive Producer' },
+          { name: 'Writer One', job: 'Writer' },
+          { name: 'EP Three', job: 'Executive Producer' },
+          { name: 'EP Four', job: 'Executive Producer' },
+        ],
+      },
+    };
+    assert.deepEqual(extractDirectors(detail, 'tv'), ['EP One', 'EP Two', 'EP Three']);
+  });
+
+  it('handles null, undefined, and empty objects cleanly', () => {
+    assert.deepEqual(extractDirectors(null, 'movie'), []);
+    assert.deepEqual(extractDirectors(undefined, 'tv'), []);
+    assert.deepEqual(extractDirectors({}, 'movie'), []);
+    assert.deepEqual(extractDirectors({}, 'tv'), []);
+  });
+});
+
+describe('extractTopCast', () => {
+  it('caps cast at limit and maps profile_path to w185 URL or null', () => {
+    const detail = {
+      credits: {
+        cast: [
+          { id: 1, name: 'Tom Holland', character: 'Peter Parker', profile_path: '/tom.jpg' },
+          { id: 2, name: 'Zendaya', character: 'MJ', profile_path: null },
+          { id: 3, name: 'Benedict Cumberbatch', character: 'Doctor Strange', profile_path: '/ben.jpg' },
+        ],
+      },
+    };
+    assert.deepEqual(extractTopCast(detail, 2), [
+      {
+        id: 1,
+        name: 'Tom Holland',
+        character: 'Peter Parker',
+        profileUrl: 'https://image.tmdb.org/t/p/w185/tom.jpg',
+      },
+      {
+        id: 2,
+        name: 'Zendaya',
+        character: 'MJ',
+        profileUrl: null,
+      },
+    ]);
+  });
+
+  it('defaults limit to 12 and handles missing cast cleanly', () => {
+    const many = Array.from({ length: 15 }, (_, i) => ({
+      id: i + 1,
+      name: `Actor ${i + 1}`,
+      character: `Role ${i + 1}`,
+      profile_path: `/a${i + 1}.jpg`,
+    }));
+    assert.equal(extractTopCast({ credits: { cast: many } }).length, 12);
+    assert.deepEqual(extractTopCast(null), []);
+    assert.deepEqual(extractTopCast({}), []);
+  });
+});
+
+describe('extractCertification', () => {
+  it('prefers ID over US for movie release_dates', () => {
+    const detail = {
+      release_dates: {
+        results: [
+          { iso_3166_1: 'US', release_dates: [{ certification: 'PG-13' }] },
+          { iso_3166_1: 'ID', release_dates: [{ certification: '' }, { certification: '13+' }] },
+        ],
+      },
+    };
+    assert.equal(extractCertification(detail, 'movie'), '13+');
+  });
+
+  it('falls back to US then first non-empty for movie release_dates', () => {
+    const detailUS = {
+      release_dates: {
+        results: [
+          { iso_3166_1: 'ID', release_dates: [{ certification: '  ' }] },
+          { iso_3166_1: 'US', release_dates: [{ certification: 'R' }] },
+          { iso_3166_1: 'GB', release_dates: [{ certification: '15' }] },
+        ],
+      },
+    };
+    assert.equal(extractCertification(detailUS, 'movie'), 'R');
+
+    const detailOther = {
+      release_dates: {
+        results: [
+          { iso_3166_1: 'DE', release_dates: [{ certification: '' }] },
+          { iso_3166_1: 'GB', release_dates: [{ certification: '12A' }] },
+        ],
+      },
+    };
+    assert.equal(extractCertification(detailOther, 'movie'), '12A');
+  });
+
+  it('prefers ID over US then first non-empty for tv content_ratings', () => {
+    const detailID = {
+      content_ratings: {
+        results: [
+          { iso_3166_1: 'US', rating: 'TV-MA' },
+          { iso_3166_1: 'ID', rating: 'D17+' },
+        ],
+      },
+    };
+    assert.equal(extractCertification(detailID, 'tv'), 'D17+');
+
+    const detailUS = {
+      content_ratings: {
+        results: [
+          { iso_3166_1: 'GB', rating: '15' },
+          { iso_3166_1: 'US', rating: 'TV-14' },
+        ],
+      },
+    };
+    assert.equal(extractCertification(detailUS, 'tv'), 'TV-14');
+
+    const detailFallback = {
+      content_ratings: {
+        results: [
+          { iso_3166_1: 'JP', rating: '' },
+          { iso_3166_1: 'KR', rating: '15' },
+        ],
+      },
+    };
+    assert.equal(extractCertification(detailFallback, 'tv'), '15');
+  });
+
+  it('returns null when certification is absent or empty', () => {
+    assert.equal(extractCertification(null, 'movie'), null);
+    assert.equal(extractCertification({}, 'movie'), null);
+    assert.equal(extractCertification({ content_ratings: { results: [] } }, 'tv'), null);
+  });
+});
+
+describe('extractYouTubeTrailerKey', () => {
+  it('ignores non-YouTube sites like Vimeo', () => {
+    const detail = {
+      videos: {
+        results: [
+          { site: 'Vimeo', type: 'Trailer', official: true, key: 'vimeo123' },
+        ],
+      },
+    };
+    assert.equal(extractYouTubeTrailerKey(detail), null);
+  });
+
+  it('prefers official Trailer over unofficial Trailer over Teaser', () => {
+    const detail = {
+      videos: {
+        results: [
+          { site: 'YouTube', type: 'Teaser', official: true, key: 'teaser_key' },
+          { site: 'YouTube', type: 'Trailer', official: false, key: 'unofficial_trailer' },
+          { site: 'Vimeo', type: 'Trailer', official: true, key: 'vimeo_trailer' },
+          { site: 'YouTube', type: 'Trailer', official: true, key: 'official_trailer' },
+        ],
+      },
+    };
+    assert.equal(extractYouTubeTrailerKey(detail), 'official_trailer');
+  });
+
+  it('falls back to unofficial Trailer then Teaser', () => {
+    const detailUnofficial = {
+      videos: {
+        results: [
+          { site: 'YouTube', type: 'Teaser', official: true, key: 'teaser_key' },
+          { site: 'YouTube', type: 'Trailer', official: false, key: 'unofficial_trailer' },
+        ],
+      },
+    };
+    assert.equal(extractYouTubeTrailerKey(detailUnofficial), 'unofficial_trailer');
+
+    const detailTeaser = {
+      videos: {
+        results: [
+          { site: 'YouTube', type: 'Featurette', official: true, key: 'feat_key' },
+          { site: 'YouTube', type: 'Teaser', official: false, key: 'teaser_key' },
+        ],
+      },
+    };
+    assert.equal(extractYouTubeTrailerKey(detailTeaser), 'teaser_key');
+  });
+
+  it('returns null when no matching videos exist', () => {
+    assert.equal(extractYouTubeTrailerKey(null), null);
+    assert.equal(extractYouTubeTrailerKey({}), null);
+    assert.equal(
+      extractYouTubeTrailerKey({
+        videos: { results: [{ site: 'YouTube', type: 'Behind the Scenes', official: true, key: 'bts' }] },
+      }),
+      null
+    );
+  });
+});
+
+describe('extractCollection', () => {
+  it('maps belongs_to_collection with posterUrl and backdropUrl', () => {
+    const detail = {
+      belongs_to_collection: {
+        id: 531241,
+        name: 'Spider-Man (Avengers) Collection',
+        poster_path: '/col-poster.jpg',
+        backdrop_path: '/col-backdrop.jpg',
+      },
+    };
+    assert.deepEqual(extractCollection(detail), {
+      id: 531241,
+      name: 'Spider-Man (Avengers) Collection',
+      posterUrl: 'https://image.tmdb.org/t/p/w500/col-poster.jpg',
+      backdropUrl: 'https://image.tmdb.org/t/p/original/col-backdrop.jpg',
+    });
+  });
+
+  it('returns null posterUrl/backdropUrl when paths are missing', () => {
+    const detail = {
+      belongs_to_collection: {
+        id: 42,
+        name: 'Minimal Collection',
+        poster_path: null,
+        backdrop_path: '',
+      },
+    };
+    assert.deepEqual(extractCollection(detail), {
+      id: 42,
+      name: 'Minimal Collection',
+      posterUrl: null,
+      backdropUrl: null,
+    });
+  });
+
+  it('returns null when belongs_to_collection is absent', () => {
+    assert.equal(extractCollection(null), null);
+    assert.equal(extractCollection({}), null);
+    assert.equal(extractCollection({ belongs_to_collection: null }), null);
   });
 });

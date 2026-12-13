@@ -198,6 +198,152 @@ export async function getMediaVideos(type, id) {
 }
 
 /**
+ * Fetch enriched Movie / TV Details in a single TMDB call via append_to_response
+ */
+export async function getMediaDetailRich(type, id) {
+  const mediaType = type === 'tv' ? 'tv' : 'movie';
+  const appendFields =
+    mediaType === 'tv'
+      ? 'images,credits,videos,content_ratings'
+      : 'images,credits,videos,release_dates';
+
+  return fetchTMDB(
+    `/${mediaType}/${id}`,
+    {
+      language: 'en-US',
+      append_to_response: appendFields,
+      include_image_language: 'en,null,id',
+    },
+    { next: { revalidate: 86400 } }
+  );
+}
+
+/**
+ * Extract directors (movie) or creators / executive producers (tv) from rich detail payload
+ */
+export function extractDirectors(detailData, type = 'movie') {
+  if (!detailData || typeof detailData !== 'object') return [];
+
+  const uniqueNames = (items) => {
+    const seen = new Set();
+    const out = [];
+    for (const item of items) {
+      const name = typeof item?.name === 'string' ? item.name.trim() : '';
+      if (name && !seen.has(name)) {
+        seen.add(name);
+        out.push(name);
+      }
+    }
+    return out;
+  };
+
+  if (type === 'tv') {
+    const creators = Array.isArray(detailData.created_by)
+      ? uniqueNames(detailData.created_by)
+      : [];
+    if (creators.length > 0) return creators;
+
+    const crew = Array.isArray(detailData.credits?.crew) ? detailData.credits.crew : [];
+    return uniqueNames(crew.filter((c) => c?.job === 'Executive Producer')).slice(0, 3);
+  }
+
+  const crew = Array.isArray(detailData.credits?.crew) ? detailData.credits.crew : [];
+  return uniqueNames(crew.filter((c) => c?.job === 'Director'));
+}
+
+/**
+ * Extract top billed cast members with w185 profile URLs
+ */
+export function extractTopCast(detailData, limit = 12) {
+  const cast = Array.isArray(detailData?.credits?.cast) ? detailData.credits.cast : [];
+  if (cast.length === 0) return [];
+
+  return cast.slice(0, Math.max(0, limit)).map((member) => ({
+    id: member.id,
+    name: member.name || '',
+    character: member.character || '',
+    profileUrl: member.profile_path
+      ? `${TMDB_IMAGE_BASE_URL}/w185${member.profile_path}`
+      : null,
+  }));
+}
+
+/**
+ * Extract age certification / content rating with country priority: ID -> US -> first non-empty
+ */
+export function extractCertification(detailData, type = 'movie') {
+  if (!detailData || typeof detailData !== 'object') return null;
+
+  if (type === 'tv') {
+    const results = Array.isArray(detailData.content_ratings?.results)
+      ? detailData.content_ratings.results
+      : [];
+    const getRating = (entry) => (typeof entry?.rating === 'string' ? entry.rating.trim() : '');
+
+    for (const code of ['ID', 'US']) {
+      const match = results.find((r) => r?.iso_3166_1 === code && getRating(r));
+      if (match) return getRating(match);
+    }
+    const fallback = results.find((r) => getRating(r));
+    return fallback ? getRating(fallback) : null;
+  }
+
+  const results = Array.isArray(detailData.release_dates?.results)
+    ? detailData.release_dates.results
+    : [];
+  const getCert = (entry) => {
+    if (!Array.isArray(entry?.release_dates)) return '';
+    for (const rd of entry.release_dates) {
+      if (typeof rd?.certification === 'string' && rd.certification.trim().length > 0) {
+        return rd.certification.trim();
+      }
+    }
+    return '';
+  };
+
+  for (const code of ['ID', 'US']) {
+    const match = results.find((r) => r?.iso_3166_1 === code && getCert(r));
+    if (match) return getCert(match);
+  }
+  const fallback = results.find((r) => getCert(r));
+  return fallback ? getCert(fallback) : null;
+}
+
+/**
+ * Extract best YouTube trailer key: Official Trailer > Trailer > Teaser (ignores non-YouTube sites)
+ */
+export function extractYouTubeTrailerKey(detailData) {
+  const videos = Array.isArray(detailData?.videos?.results) ? detailData.videos.results : [];
+  const ytVideos = videos.filter(
+    (v) => v && v.site === 'YouTube' && typeof v.key === 'string' && v.key.trim().length > 0
+  );
+  if (ytVideos.length === 0) return null;
+
+  const picked =
+    ytVideos.find((v) => v.type === 'Trailer' && v.official === true) ||
+    ytVideos.find((v) => v.type === 'Trailer') ||
+    ytVideos.find((v) => v.type === 'Teaser' && v.official === true) ||
+    ytVideos.find((v) => v.type === 'Teaser');
+
+  return picked ? picked.key.trim() : null;
+}
+
+/**
+ * Extract franchise/collection metadata from belongs_to_collection
+ */
+export function extractCollection(detailData) {
+  const col = detailData?.belongs_to_collection;
+  if (!col || typeof col !== 'object' || !col.id || !col.name) return null;
+
+  return {
+    id: col.id,
+    name: col.name,
+    posterUrl: col.poster_path ? `${TMDB_IMAGE_BASE_URL}/w500${col.poster_path}` : null,
+    backdropUrl: col.backdrop_path ? `${TMDB_IMAGE_BASE_URL}/original${col.backdrop_path}` : null,
+  };
+}
+
+/**
  * Upgrade a TMDB image URL to a target resolution (default: 'original').
  * Non-TMDB URLs are returned unchanged.
  */
