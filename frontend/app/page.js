@@ -18,6 +18,7 @@ import {
 import Navbar from '@/components/Navbar';
 import HeroSection from '@/components/HeroSection';
 import FilmRow from '@/components/FilmRow';
+import ContinueWatchingRow from '@/components/ContinueWatchingRow';
 import SeriesRow from '@/components/SeriesRow';
 import FilmGrid from '@/components/FilmGrid';
 import Footer from '@/components/Footer';
@@ -258,6 +259,7 @@ export default function Home() {
   const [seriesData, setSeriesData] = useState([]);
   const [loading, setLoading] = useState(true);
   const likingIdsRef = useRef(new Set());
+  const removingKeysRef = useRef(new Set());
 
   // Effect 1: Fast Go API (~50-120 ms) — renders homepage rows immediately
   useEffect(() => {
@@ -386,6 +388,29 @@ export default function Home() {
     }
   };
 
+  const handleRemoveContinueWatching = async (item) => {
+    if (!item?.media_type || !item?.media_slug) return;
+    const key = `${item.media_type}:${item.media_slug}`;
+    if (removingKeysRef.current.has(key)) return;
+    removingKeysRef.current.add(key);
+
+    const prevList = continueWatching;
+    setContinueWatching((prev) =>
+      prev.filter(
+        (entry) =>
+          !(entry.media_type === item.media_type && entry.media_slug === item.media_slug)
+      )
+    );
+
+    try {
+      await history.remove(item.media_type, item.media_slug);
+    } catch {
+      setContinueWatching(prevList);
+    } finally {
+      removingKeysRef.current.delete(key);
+    }
+  };
+
   const popularFilms =
     popularThisYear.length > 0 ? popularThisYear : recentFilms.slice(0, 16);
 
@@ -398,7 +423,10 @@ export default function Home() {
 
         {/* 1. Lanjutkan Menonton (authenticated users with watch history only) */}
         {isAuthenticated && continueWatching.length > 0 && (
-          <FilmRow title="Lanjutkan Menonton" films={continueWatching} />
+          <ContinueWatchingRow
+            items={continueWatching}
+            onRemove={handleRemoveContinueWatching}
+          />
         )}
 
         {/* 2. Sedang Populer */}
