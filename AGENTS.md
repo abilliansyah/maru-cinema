@@ -9,7 +9,7 @@ This document is the primary context file for AI coding agents working on **MARU
 **MARU Cinema** is a full-stack **hybrid streaming + Letterboxd-style film community platform** built with:
 - **Backend**: Go (`chi/v5`, `database/sql` + MySQL 8, `slog`, opaque `maru_session` HttpOnly cookie auth, bcrypt, `net/smtp`) serving port `8080`.
 - **Frontend**: Next.js 14 App Router (`frontend/`, React, Tailwind CSS, `@phosphor-icons/react`, `hls.js`) serving port `3000`.
-- **Database**: MySQL 8 (`InnoDB`, `utf8mb4_unicode_ci`) with migrations `000001` through `0015` in `migrations/` (including `0015_series_episode_progress` for `watch_history` `season_number`/`episode_number` + `series_episode_progress`).
+- **Database**: MySQL 8 (`InnoDB`, `utf8mb4_unicode_ci`) with migrations `000001` through `0016` in `migrations/` (including `0015_series_episode_progress` for `watch_history` `season_number`/`episode_number` + `series_episode_progress`, and `0016_user_favorites` for user Top 4 favorites).
 - **External Integrations**:
   - **IDLIX dynamic mirrors** (`internal/idlix/`): auto-discovery & persistence (`MirrorManager`), HLS/subtitle stream resolution (`Resolver` with MySQL-persisted session cookies), periodic incremental auto-sync & on-demand search/import (`CatalogSyncer`), and series season/episode fetching (`SeriesFetcher`).
   - **TMDB API** (`frontend/lib/tmdb.js`, `frontend/app/api/featured/route.js`, `frontend/app/api/tmdb/route.js`): key rotation manager, HD `/original` backdrops, official PNG title logos, taglines, ratings, and YouTube trailer auto-lookup.
@@ -36,16 +36,17 @@ internal/
   router/                   # Chi router wiring, CORS (GET/POST/PUT/PATCH/DELETE/OPTIONS), Gzip Compress(5)
   idlix/                    # MirrorManager, Resolver, CatalogSyncer, SeriesFetcher, cookie parser
   ingest/                   # Shared scraper HTTP client & normalization utilities
-migrations/                 # SQL schema & index migrations (000001..0015)
+migrations/                 # SQL schema & index migrations (000001..0016)
 frontend/
   app/                      # Next.js App Router pages & server API routes (/api/featured, /api/tmdb, /api/tmdb-status)
   components/               # Navbar, HeroSection, FilmCard, SeriesCard, FilmRow, SeriesRow, ContinueWatchingRow, FilmGrid, CatalogFilterBar, EmailVerificationBanner, Footer
   components/detail/        # CastCarousel, TrailerModal, RelatedMediaRow, AutoNextOverlay
   components/community/     # StarRating, RatingHistogram, ReviewCard, ListCollageCard, MediaActionBar, modals, CommunityReviewsSection
+  components/profile/       # FavoritesShowcase, EditFavoritesModal, ProfileDiaryTab, ProfileStatsTab
   components/settings/      # Account & security management panels (/pengaturan)
   components/admin/         # CatalogSyncPanel, IDLIXImportPanel
   hooks/                    # useAuth (hydrates GET /auth/me), useWatchlist
-  lib/                      # api.js (Go API client), tmdb.js (server-only!), youtube.js, catalogFilters.js, communityHelpers.js, seriesPlayback.js
+  lib/                      # api.js (Go API client), tmdb.js (server-only!), youtube.js, catalogFilters.js, communityHelpers.js, profileHelpers.js, seriesPlayback.js
   lib/__tests__/            # Node test runner unit tests (*.test.mjs)
 docs/superpowers/           # Design specs & implementation plans
 ```
@@ -98,6 +99,10 @@ Never import `net/http` or `database/sql` inside `internal/domain` or `internal/
 ### Watch History & Series Episode Progress (`/history*`)
 - `GET /history`, `POST /history`, `DELETE /history/{mediaType}/{slug}`, and `GET /history/series/{slug}` require `middleware.RequireAuth` and set `Cache-Control: private, no-store`.
 - `watch_history` (with `season_number`/`episode_number`) and `series_episode_progress` are strictly independent from `user_media_logs`.
+
+### Profile, Favorites, Diary & Stats (`/users/{username}*`, `/profile/me/favorites`)
+- `GET /users/{username}` returns public profile data including `favorites` (Top 4); `GET /users/{username}/diary` returns chronological `user_media_logs` entries (`watched_at`/`updated_at`); `GET /users/{username}/stats` returns aggregate rating/genre/activity stats.
+- `PUT /profile/me/favorites` requires `middleware.RequireAuth` and sets `Cache-Control: private, no-store`.
 
 ### Search & Catalog Rules
 - `FilmStore.Search` uses 2-tier search:
