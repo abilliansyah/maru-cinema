@@ -1,17 +1,26 @@
 'use client';
 
-import { useCallback, useEffect, useState, useRef } from 'react';
-import { useParams, useRouter } from 'next/navigation';
+import { Suspense, useCallback, useEffect, useState, useRef } from 'react';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import Image from 'next/image';
 import Link from 'next/link';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
-import { logs, series, watchlist } from '@/lib/api';
+import { history, logs, series, watchlist } from '@/lib/api';
 import { genreNameToSlug } from '@/lib/catalogFilters';
 import { hasValidTrailer } from '@/lib/youtube';
+import {
+  AUTO_NEXT_SECONDS,
+  AUTO_NEXT_STORAGE_KEY,
+  buildEpisodeProgressMap,
+  computeProgressPercent,
+  findNextEpisode,
+  shouldResumeFromPosition,
+} from '@/lib/seriesPlayback';
 import { useAuth } from '@/hooks/useAuth';
 import MediaActionBar from '@/components/community/MediaActionBar';
 import CommunityReviewsSection from '@/components/community/CommunityReviewsSection';
+import AutoNextOverlay from '@/components/detail/AutoNextOverlay';
 import CastCarousel from '@/components/detail/CastCarousel';
 import TrailerModal from '@/components/detail/TrailerModal';
 import RelatedMediaRow from '@/components/detail/RelatedMediaRow';
@@ -35,15 +44,39 @@ import {
   ArrowCounterClockwise,
   ArrowClockwise,
   Check,
+  CheckCircle,
   PictureInPicture,
   BookmarkSimple,
 } from '@phosphor-icons/react';
 
-export default function SeriesDetailPage() {
+function SeriesDetailFallback() {
+  return (
+    <>
+      <Navbar />
+      <main className="min-h-screen bg-[#0b0c0f]">
+        <div className="relative w-full h-[400px] sm:h-[480px] bg-zinc-950 animate-pulse">
+          <div className="absolute bottom-0 left-0 right-0 max-w-[1400px] mx-auto px-6 pb-10 flex gap-6 items-end">
+            <div className="w-36 sm:w-44 aspect-[2/3] rounded bg-zinc-800 flex-shrink-0" />
+            <div className="flex-1 space-y-3 pb-2">
+              <div className="h-4 bg-zinc-800 rounded w-20" />
+              <div className="h-8 bg-zinc-800 rounded w-64" />
+              <div className="h-4 bg-zinc-800 rounded w-40" />
+              <div className="h-4 bg-zinc-800 rounded w-80" />
+              <div className="h-10 bg-zinc-800 rounded w-32 mt-2" />
+            </div>
+          </div>
+        </div>
+      </main>
+    </>
+  );
+}
+
+function SeriesDetailContent() {
   const params = useParams();
   const router = useRouter();
+  const searchParams = useSearchParams();
   const slug = params.slug;
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, loading: authLoading } = useAuth();
 
   const [seriesData, setSeriesData] = useState(null);
   const [tmdb, setTmdb] = useState(null);
@@ -58,6 +91,28 @@ export default function SeriesDetailPage() {
   const [communityStats, setCommunityStats] = useState(null);
   const [communityRefreshKey, setCommunityRefreshKey] = useState(0);
   const [logModalOpen, setLogModalOpen] = useState(false);
+  const [seriesProgress, setSeriesProgress] = useState(null);
+  const [seriesProgressLoaded, setSeriesProgressLoaded] = useState(false);
+  const [autoNextEnabled, setAutoNextEnabled] = useState(true);
+  const [autoNextState, setAutoNextState] = useState({
+    visible: false,
+    nextEpisode: null,
+    isSeriesFinale: false,
+    countdown: AUTO_NEXT_SECONDS,
+    loadingNext: false,
+  });
+
+  const pendingResumeRef = useRef(0);
+  const lastSavedAtRef = useRef(0);
+  const deepLinkHandledRef = useRef(false);
+  const activeEpisodeRef = useRef(null);
+  const seriesDataRef = useRef(null);
+  const durationRef = useRef(0);
+  const autoNextTimerRef = useRef(null);
+  const episodeProgressMapRef = useRef({});
+  const isAuthenticatedRef = useRef(isAuthenticated);
+  const slugRef = useRef(slug);
+  const isMountedRef = useRef(true);
 
   const fetchCommunityStats = useCallback(async () => {
     if (!slug) return;
@@ -106,11 +161,130 @@ export default function SeriesDetailPage() {
   const [activeHeight, setActiveHeight] = useState(null);
   const [skipFeedback, setSkipFeedback] = useState(null);
 
+  const episodeProgressMap = buildEpisodeProgressMap(seriesProgress?.episodes);
+  episodeProgressMapRef.current = episodeProgressMap;
+  activeEpisodeRef.current = activeEpisode;
+  seriesDataRef.current = seriesData;
+  durationRef.current = duration;
+  isAuthenticatedRef.current = isAuthenticated;
+  slugRef.current = slug;
+
+  const clearAutoNextTimer = useCallback(() => {
+    if (autoNextTimerRef.current) {
+      clearInterval(autoNextTimerRef.current);
+      autoNextTimerRef.current = null;
+    }
+  }, []);
+
+  const saveEpisodeProgress = useCallback(({ force = false, overrideSeconds = null } = {}) => {
+    if (!isAuthenticatedRef.current) return;
+    const ep = activeEpisodeRef.current;
+    const video = videoRef.current;
+    const data = seriesDataRef.current;
+    if (!ep || !video || !data) return;
+
+    const rawDuration = video.duration;
+    if (!Number.isFinite(rawDuration) || rawDuration <= 0) return;
+
+    const dur = Math.round(rawDuration);
+    const seconds =
+      overrideSeconds != null
+        ? Math.round(overrideSeconds)
+        : Math.floor(video.currentTime || 0);
+
+    if (overrideSeconds == null && seconds < 5) return;
+
+    const now = Date.now();
+    if (!force && now - lastSavedAtRef.current < 10000) return;
+    lastSavedAtRef.current = now;
+
+    const mediaSlug = data.slug || slugRef.current;
+    history
+      .record({
+        media_type: 'series',
+        media_slug: mediaSlug,
+        title: data.title,
+        poster_url: data.poster_path || '',
+        progress_seconds: seconds,
+        duration_seconds: dur,
+        season_number: ep.seasonNumber,
+        episode_number: ep.episodeNumber,
+      })
+      .catch(() => {});
+
+    if (!isMountedRef.current) return;
+    setSeriesProgress((prev) => {
+      const prevEpisodes = Array.isArray(prev?.episodes) ? prev.episodes : [];
+      const idx = prevEpisodes.findIndex(
+        (item) =>
+          item.season_number === ep.seasonNumber &&
+          item.episode_number === ep.episodeNumber
+      );
+      const prevCompleted = idx >= 0 ? Boolean(prevEpisodes[idx].completed) : false;
+      const completed = prevCompleted || (dur > 0 && seconds * 100 >= dur * 90);
+      const updatedEntry = {
+        ...(idx >= 0 ? prevEpisodes[idx] : {}),
+        season_number: ep.seasonNumber,
+        episode_number: ep.episodeNumber,
+        progress_seconds: seconds,
+        duration_seconds: dur,
+        completed,
+      };
+      const nextEpisodes =
+        idx >= 0
+          ? prevEpisodes.map((item, i) => (i === idx ? updatedEntry : item))
+          : [...prevEpisodes, updatedEntry];
+
+      return {
+        ...(prev || {}),
+        last_watched: {
+          season_number: ep.seasonNumber,
+          episode_number: ep.episodeNumber,
+          progress_seconds: seconds,
+          duration_seconds: dur,
+        },
+        episodes: nextEpisodes,
+      };
+    });
+  }, []);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    try {
+      const saved = window.localStorage.getItem(AUTO_NEXT_STORAGE_KEY);
+      if (saved === 'false') {
+        setAutoNextEnabled(false);
+      } else {
+        setAutoNextEnabled(true);
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+    return () => {
+      isMountedRef.current = false;
+      clearAutoNextTimer();
+      saveEpisodeProgress({ force: true });
+    };
+  }, [clearAutoNextTimer, saveEpisodeProgress]);
+
+  const toggleAutoNext = () => {
+    setAutoNextEnabled((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(AUTO_NEXT_STORAGE_KEY, String(next));
+      } catch {
+        // Ignore storage access errors
+      }
+      return next;
+    });
+  };
+
   useEffect(() => {
     if (!slug) return;
     let active = true;
     setLoading(true);
     setError('');
+    setSeriesData(null);
     setTmdb(null);
     setRelatedSeries([]);
     setTrailerModalOpen(false);
@@ -123,6 +297,19 @@ export default function SeriesDetailPage() {
     setPlayerError('');
     setCommunityStats(null);
     setLogModalOpen(false);
+    setSeriesProgress(null);
+    setSeriesProgressLoaded(false);
+    clearAutoNextTimer();
+    setAutoNextState({
+      visible: false,
+      nextEpisode: null,
+      isSeriesFinale: false,
+      countdown: AUTO_NEXT_SECONDS,
+      loadingNext: false,
+    });
+    pendingResumeRef.current = 0;
+    lastSavedAtRef.current = 0;
+    deepLinkHandledRef.current = false;
 
     series.getBySlug(slug)
       .then((data) => {
@@ -159,7 +346,7 @@ export default function SeriesDetailPage() {
       });
 
     return () => { active = false; };
-  }, [slug]);
+  }, [slug, clearAutoNextTimer]);
 
   useEffect(() => {
     if (!isAuthenticated || !slug) {
@@ -183,6 +370,31 @@ export default function SeriesDetailPage() {
     }
   }, [slug, isAuthenticated, fetchCommunityStats]);
 
+  useEffect(() => {
+    if (authLoading) return;
+    if (!isAuthenticated || !slug) {
+      setSeriesProgress(null);
+      setSeriesProgressLoaded(true);
+      return;
+    }
+    let active = true;
+    setSeriesProgressLoaded(false);
+    history
+      .getSeriesProgress(slug)
+      .then((data) => {
+        if (active) setSeriesProgress(data || null);
+      })
+      .catch(() => {
+        if (active) setSeriesProgress(null);
+      })
+      .finally(() => {
+        if (active) setSeriesProgressLoaded(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isAuthenticated, authLoading, slug]);
+
   const handleWatchlistToggle = async () => {
     if (!isAuthenticated) {
       router.push(`/login?redirect=/series/${slug}`);
@@ -204,25 +416,40 @@ export default function SeriesDetailPage() {
     }
   };
 
-  // Handle Season Change with on-demand episode fetch
-  const handleSelectSeason = async (seasonNum) => {
-    setActiveSeason(seasonNum);
-    const existing = seriesData?.seasons?.find((s) => s.season_number === seasonNum);
-    if (!existing?.episodes || existing.episodes.length === 0) {
+  const ensureSeasonEpisodes = useCallback(
+    async (seasonNum) => {
+      setActiveSeason(seasonNum);
+      const existing = seriesDataRef.current?.seasons?.find(
+        (s) => s.season_number === seasonNum
+      );
+      if (existing?.episodes && existing.episodes.length > 0) {
+        return existing.episodes;
+      }
       try {
         const eps = await series.getSeasonEpisodes(slug, seasonNum);
         if (eps && eps.length > 0) {
-          setSeriesData((prev) => ({
-            ...prev,
-            seasons: prev.seasons.map((s) =>
-              s.season_number === seasonNum ? { ...s, episodes: eps } : s
-            ),
-          }));
+          setSeriesData((prev) => {
+            if (!prev) return prev;
+            return {
+              ...prev,
+              seasons: prev.seasons.map((s) =>
+                s.season_number === seasonNum ? { ...s, episodes: eps } : s
+              ),
+            };
+          });
+          return eps;
         }
       } catch (err) {
         console.error('Failed to load season episodes:', err);
       }
-    }
+      return [];
+    },
+    [slug]
+  );
+
+  // Handle Season Change with on-demand episode fetch
+  const handleSelectSeason = async (seasonNum) => {
+    await ensureSeasonEpisodes(seasonNum);
   };
 
   // Apply Subtitle Mode with Custom Overlay
@@ -282,52 +509,146 @@ export default function SeriesDetailPage() {
   };
 
   // Handle Play Episode
-  const handlePlayEpisode = async (snNum, epNum, epData) => {
-    if (!isAuthenticated) {
-      router.push(`/login?redirect=/series/${slug}`);
+  const handlePlayEpisode = useCallback(
+    async (snNum, epNum, epData) => {
+      if (!isAuthenticatedRef.current) {
+        router.push(`/login?redirect=/series/${slug}`);
+        return;
+      }
+
+      if (activeEpisodeRef.current) {
+        saveEpisodeProgress({ force: true });
+      }
+
+      clearAutoNextTimer();
+      setAutoNextState({
+        visible: false,
+        nextEpisode: null,
+        isSeriesFinale: false,
+        countdown: AUTO_NEXT_SECONDS,
+        loadingNext: false,
+      });
+
+      const saved = episodeProgressMapRef.current[`${snNum}:${epNum}`];
+      if (
+        saved &&
+        shouldResumeFromPosition(saved.progress_seconds, saved.duration_seconds)
+      ) {
+        pendingResumeRef.current = Math.floor(saved.progress_seconds);
+      } else {
+        pendingResumeRef.current = 0;
+      }
+      lastSavedAtRef.current = 0;
+
+      setActiveEpisode({
+        seasonNumber: snNum,
+        episodeNumber: epNum,
+        name: epData?.name || `Episode ${epNum}`,
+        stillPath: epData?.still_path || '',
+      });
+      setStreamURL(null);
+      setPlayerLoading(true);
+      setPlayerError('');
+
+      // Scroll to player container
+      if (playerContainerRef.current) {
+        playerContainerRef.current.scrollIntoView({ behavior: 'smooth' });
+      }
+
+      try {
+        const res = await series.getEpisodeStream(slug, snNum, epNum);
+        if (res && res.url) {
+          setStreamURL(res.url);
+          const rawSubs = res.subtitles || [];
+          setSubtitles(rawSubs);
+          const hasIndo = rawSubs.some(
+            (s) => s.lang === 'id' || s.label?.toLowerCase().includes('indo') || s.default
+          );
+          if (hasIndo) {
+            setSelectedSubtitle('id');
+          } else if (rawSubs.length > 0) {
+            setSelectedSubtitle(rawSubs[0].lang || 'id');
+          } else {
+            setSelectedSubtitle('off');
+          }
+        } else {
+          setPlayerError('Stream URL untuk episode ini belum tersedia.');
+        }
+      } catch (err) {
+        setPlayerError(err.message || 'Gagal menyiapkan stream episode.');
+      } finally {
+        setPlayerLoading(false);
+      }
+    },
+    [clearAutoNextTimer, router, saveEpisodeProgress, slug]
+  );
+
+  const handleContinueWatching = async () => {
+    const lastWatched = seriesProgress?.last_watched;
+    if (lastWatched?.season_number > 0 && lastWatched?.episode_number > 0) {
+      const eps = await ensureSeasonEpisodes(lastWatched.season_number);
+      const epObj =
+        eps.find((ep) => ep.episode_number === lastWatched.episode_number) ||
+        { episode_number: lastWatched.episode_number };
+      await handlePlayEpisode(
+        lastWatched.season_number,
+        lastWatched.episode_number,
+        epObj
+      );
+      return;
+    }
+    const currentSeasonData =
+      seriesData?.seasons?.find((s) => s.season_number === activeSeason) ||
+      seriesData?.seasons?.[0];
+    const firstEp = currentSeasonData?.episodes?.[0];
+    if (firstEp) {
+      await handlePlayEpisode(
+        activeSeason,
+        firstEp.episode_number || 1,
+        firstEp
+      );
+    }
+  };
+
+  useEffect(() => {
+    if (!seriesData || authLoading || !seriesProgressLoaded || deepLinkHandledRef.current) {
+      return;
+    }
+    const rawSeason = searchParams.get('season');
+    const rawEpisode = searchParams.get('episode');
+    if (!rawSeason || !rawEpisode) return;
+
+    const seasonNum = Number.parseInt(rawSeason, 10);
+    const episodeNum = Number.parseInt(rawEpisode, 10);
+    if (!Number.isInteger(seasonNum) || seasonNum <= 0 || !Number.isInteger(episodeNum) || episodeNum <= 0) {
       return;
     }
 
-    setActiveEpisode({
-      seasonNumber: snNum,
-      episodeNumber: epNum,
-      name: epData?.name || `Episode ${epNum}`,
-      stillPath: epData?.still_path || '',
-    });
-    setStreamURL(null);
-    setPlayerLoading(true);
-    setPlayerError('');
+    deepLinkHandledRef.current = true;
+    const shouldAutoplay = searchParams.get('autoplay') === '1';
 
-    // Scroll to player container
-    if (playerContainerRef.current) {
-      playerContainerRef.current.scrollIntoView({ behavior: 'smooth' });
-    }
-
-    try {
-      const res = await series.getEpisodeStream(slug, snNum, epNum);
-      if (res && res.url) {
-        setStreamURL(res.url);
-        const rawSubs = res.subtitles || [];
-        setSubtitles(rawSubs);
-        const hasIndo = rawSubs.some(
-          (s) => s.lang === 'id' || s.label?.toLowerCase().includes('indo') || s.default
-        );
-        if (hasIndo) {
-          setSelectedSubtitle('id');
-        } else if (rawSubs.length > 0) {
-          setSelectedSubtitle(rawSubs[0].lang || 'id');
-        } else {
-          setSelectedSubtitle('off');
-        }
-      } else {
-        setPlayerError('Stream URL untuk episode ini belum tersedia.');
+    let active = true;
+    ensureSeasonEpisodes(seasonNum).then((eps) => {
+      if (!active) return;
+      if (shouldAutoplay && isAuthenticatedRef.current) {
+        const epObj =
+          eps.find((ep) => ep.episode_number === episodeNum) ||
+          { episode_number: episodeNum };
+        handlePlayEpisode(seasonNum, episodeNum, epObj);
       }
-    } catch (err) {
-      setPlayerError(err.message || 'Gagal menyiapkan stream episode.');
-    } finally {
-      setPlayerLoading(false);
-    }
-  };
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [
+    seriesData,
+    authLoading,
+    seriesProgressLoaded,
+    searchParams,
+    ensureSeasonEpisodes,
+    handlePlayEpisode,
+  ]);
 
   // HLS.js Setup — satu-satunya tempat init, dipanggil via useEffect([streamURL])
   // Video selalu di-render (tidak conditional), jadi videoRef.current TIDAK pernah null
@@ -465,17 +786,123 @@ export default function SeriesDetailPage() {
     if (v.buffered.length > 0) {
       setBufferedEnd(v.buffered.end(v.buffered.length - 1));
     }
+
+    saveEpisodeProgress();
   };
 
   const handleLoadedMetadata = () => {
     if (!videoRef.current) return;
-    setDuration(videoRef.current.duration || 0);
+    const dur = videoRef.current.duration || 0;
+    setDuration(dur);
+    durationRef.current = dur;
+
+    if (
+      pendingResumeRef.current > 0 &&
+      dur > 2 &&
+      pendingResumeRef.current < dur - 2
+    ) {
+      videoRef.current.currentTime = pendingResumeRef.current;
+      pendingResumeRef.current = 0;
+    }
+
     if (videoRef.current.videoHeight) {
       setActiveHeight(videoRef.current.videoHeight);
     }
     setTimeout(() => {
       applySubtitleMode(selectedSubtitle);
     }, 300);
+  };
+
+  const handlePlayNextEpisode = async (targetNext) => {
+    const nextEp = targetNext || autoNextState.nextEpisode;
+    if (!nextEp) return;
+    clearAutoNextTimer();
+
+    let episodeObj = nextEp.episode;
+    if (nextEp.needsSeasonFetch) {
+      setAutoNextState((prev) => ({ ...prev, loadingNext: true }));
+      const fetched = await ensureSeasonEpisodes(nextEp.seasonNumber);
+      episodeObj =
+        fetched.find((ep) => ep.episode_number === nextEp.episodeNumber) ||
+        fetched[0] ||
+        { episode_number: nextEp.episodeNumber };
+    } else {
+      setActiveSeason(nextEp.seasonNumber);
+    }
+
+    setAutoNextState({
+      visible: false,
+      nextEpisode: null,
+      isSeriesFinale: false,
+      countdown: AUTO_NEXT_SECONDS,
+      loadingNext: false,
+    });
+
+    await handlePlayEpisode(
+      nextEp.seasonNumber,
+      episodeObj?.episode_number || nextEp.episodeNumber,
+      episodeObj
+    );
+  };
+
+  const handleCancelAutoNext = () => {
+    clearAutoNextTimer();
+    setAutoNextState({
+      visible: false,
+      nextEpisode: null,
+      isSeriesFinale: false,
+      countdown: AUTO_NEXT_SECONDS,
+      loadingNext: false,
+    });
+  };
+
+  const handleEpisodeEnded = () => {
+    setPlaying(false);
+    const finalDuration = Math.round(videoRef.current?.duration || durationRef.current || 0);
+    saveEpisodeProgress({ force: true, overrideSeconds: finalDuration });
+
+    const ep = activeEpisodeRef.current;
+    if (!ep) return;
+
+    const nextEp = findNextEpisode(
+      seriesDataRef.current?.seasons,
+      ep.seasonNumber,
+      ep.episodeNumber
+    );
+
+    clearAutoNextTimer();
+    if (!nextEp) {
+      setAutoNextState({
+        visible: true,
+        nextEpisode: null,
+        isSeriesFinale: true,
+        countdown: 0,
+        loadingNext: false,
+      });
+      return;
+    }
+
+    setAutoNextState({
+      visible: true,
+      nextEpisode: nextEp,
+      isSeriesFinale: false,
+      countdown: AUTO_NEXT_SECONDS,
+      loadingNext: false,
+    });
+
+    if (autoNextEnabled) {
+      let remaining = AUTO_NEXT_SECONDS;
+      autoNextTimerRef.current = setInterval(() => {
+        remaining -= 1;
+        if (remaining <= 0) {
+          clearAutoNextTimer();
+          setAutoNextState((prev) => ({ ...prev, countdown: 0 }));
+          handlePlayNextEpisode(nextEp);
+        } else {
+          setAutoNextState((prev) => ({ ...prev, countdown: remaining }));
+        }
+      }, 1000);
+    }
   };
 
   const togglePlay = () => {
@@ -543,26 +970,7 @@ export default function SeriesDetailPage() {
   };
 
   if (loading) {
-    return (
-      <>
-        <Navbar />
-        <main className="min-h-screen bg-[#07080b]">
-          {/* Skeleton hero */}
-          <div className="relative w-full h-[400px] sm:h-[480px] bg-zinc-950 animate-pulse">
-            <div className="absolute bottom-0 left-0 right-0 max-w-[1400px] mx-auto px-6 pb-10 flex gap-6 items-end">
-              <div className="w-36 sm:w-44 aspect-[2/3] rounded bg-zinc-800 flex-shrink-0" />
-              <div className="flex-1 space-y-3 pb-2">
-                <div className="h-4 bg-zinc-800 rounded w-20" />
-                <div className="h-8 bg-zinc-800 rounded w-64" />
-                <div className="h-4 bg-zinc-800 rounded w-40" />
-                <div className="h-4 bg-zinc-800 rounded w-80" />
-                <div className="h-10 bg-zinc-800 rounded w-32 mt-2" />
-              </div>
-            </div>
-          </div>
-        </main>
-      </>
-    );
+    return <SeriesDetailFallback />;
   }
 
   if (error || !seriesData) {
@@ -589,6 +997,10 @@ export default function SeriesDetailPage() {
 
   const currentSeasonData = seriesData.seasons?.find((s) => s.season_number === activeSeason) || seriesData.seasons?.[0];
   const episodesList = currentSeasonData?.episodes || [];
+  const lastWatched = seriesProgress?.last_watched;
+  const hasResumeTarget = Boolean(
+    lastWatched?.season_number > 0 && lastWatched?.episode_number > 0
+  );
   const heroBackdrop = seriesData.backdrop_path || tmdb?.backdropUrl || null;
   const hasTrailer = hasValidTrailer({
     youtubeKey: tmdb?.trailerKey,
@@ -656,13 +1068,18 @@ export default function SeriesDetailPage() {
                 )}
               </div>
 
-              {episodesList.length > 0 && (
+              {(episodesList.length > 0 || hasResumeTarget) && (
                 <button
-                  onClick={() => handlePlayEpisode(activeSeason, 1, episodesList[0])}
+                  type="button"
+                  onClick={handleContinueWatching}
                   className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-md bg-[#e11d48] hover:bg-[#be123c] text-white font-semibold text-sm transition-colors"
                 >
                   <Play weight="fill" className="w-4 h-4" />
-                  Putar Episode 1
+                  <span>
+                    {hasResumeTarget
+                      ? `Lanjutkan S${lastWatched.season_number} · E${lastWatched.episode_number}`
+                      : 'Putar Episode 1'}
+                  </span>
                 </button>
               )}
 
@@ -829,11 +1246,22 @@ export default function SeriesDetailPage() {
                     </span>
                   )}
                   <button
+                    type="button"
+                    aria-label="Tutup pemutar video"
                     onClick={() => {
+                      saveEpisodeProgress({ force: true });
+                      clearAutoNextTimer();
+                      setAutoNextState({
+                        visible: false,
+                        nextEpisode: null,
+                        isSeriesFinale: false,
+                        countdown: AUTO_NEXT_SECONDS,
+                        loadingNext: false,
+                      });
                       setActiveEpisode(null);
                       setStreamURL(null);
                     }}
-                    className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+                    className="p-1.5 rounded-md text-zinc-400 hover:text-white hover:bg-white/[0.08] transition-colors"
                   >
                     <X weight="bold" className="w-5 h-5" />
                   </button>
@@ -851,7 +1279,11 @@ export default function SeriesDetailPage() {
                   onTimeUpdate={handleTimeUpdate}
                   onLoadedMetadata={handleLoadedMetadata}
                   onPlay={() => setPlaying(true)}
-                  onPause={() => setPlaying(false)}
+                  onPause={() => {
+                    setPlaying(false);
+                    saveEpisodeProgress({ force: true });
+                  }}
+                  onEnded={handleEpisodeEnded}
                   playsInline
                 >
                   {subtitles.map((sub, idx) => (
@@ -917,6 +1349,17 @@ export default function SeriesDetailPage() {
                     )}
                   </>
                 )}
+
+                <AutoNextOverlay
+                  visible={autoNextState.visible}
+                  nextEpisode={autoNextState.nextEpisode}
+                  isSeriesFinale={autoNextState.isSeriesFinale}
+                  autoNextEnabled={autoNextEnabled}
+                  countdownSeconds={autoNextState.countdown}
+                  loadingNext={autoNextState.loadingNext}
+                  onPlayNow={() => handlePlayNextEpisode(autoNextState.nextEpisode)}
+                  onCancel={handleCancelAutoNext}
+                />
               </div>
 
               {/* Minimal Bottom Controller when playing */}
@@ -963,44 +1406,68 @@ export default function SeriesDetailPage() {
                     </div>
 
                     <div className="flex items-center gap-3">
+                      {/* Putar Otomatis Toggle */}
+                      <button
+                        type="button"
+                        onClick={toggleAutoNext}
+                        aria-pressed={autoNextEnabled}
+                        aria-label={
+                          autoNextEnabled
+                            ? 'Nonaktifkan Putar Otomatis'
+                            : 'Aktifkan Putar Otomatis'
+                        }
+                        className={`px-2.5 py-1 rounded-md border text-xs font-medium transition-colors flex items-center gap-1.5 ${
+                          autoNextEnabled
+                            ? 'border-[#e11d48]/60 bg-[#e11d48]/15 text-rose-300'
+                            : 'border-white/[0.08] bg-white/[0.04] text-zinc-400 hover:text-white'
+                        }`}
+                      >
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full ${
+                            autoNextEnabled ? 'bg-[#e11d48]' : 'bg-zinc-500'
+                          }`}
+                        />
+                        <span>Putar Otomatis</span>
+                      </button>
+
                       {/* CC Subtitle Quick Toggle / Menu */}
                       <div className="relative">
                         <button
                           onClick={() => setShowSubtitleMenu(!showSubtitleMenu)}
-                          className={`relative px-2 py-1 rounded-lg border font-mono font-bold text-xs tracking-wider transition-all flex items-center gap-1 ${
+                          className={`relative px-2 py-1 rounded-md border font-mono font-bold text-xs tracking-wider transition-all flex items-center gap-1 ${
                             selectedSubtitle !== 'off'
-                              ? 'border-indigo-500 bg-indigo-500/20 text-indigo-300'
-                              : 'border-slate-700 text-slate-400 hover:text-white'
+                              ? 'border-[#e11d48] bg-[#e11d48]/15 text-rose-300'
+                              : 'border-white/[0.08] text-zinc-400 hover:text-white'
                           }`}
                           title="Subtitle / Terjemahan (Bahasa Indonesia)"
                         >
                           <span>CC</span>
                           {selectedSubtitle !== 'off' && (
-                            <span className="w-1.5 h-1.5 rounded-full bg-indigo-400"></span>
+                            <span className="w-1.5 h-1.5 rounded-full bg-[#e11d48]"></span>
                           )}
                         </button>
 
                         {/* Subtitle Menu Popover */}
                         {showSubtitleMenu && (
-                          <div className="absolute right-0 bottom-10 w-48 rounded-xl bg-slate-900/95 backdrop-blur-xl border border-slate-700 p-2 shadow-2xl text-white text-xs z-50 animate-in fade-in zoom-in-95 duration-150">
-                            <div className="px-2.5 py-1.5 font-semibold text-slate-400 border-b border-slate-800 flex justify-between">
+                          <div className="absolute right-0 bottom-10 w-48 rounded-lg bg-[#14181c] border border-white/[0.08] p-2 shadow-2xl text-white text-xs z-50 animate-in fade-in zoom-in-95 duration-150">
+                            <div className="px-2.5 py-1.5 font-semibold text-zinc-400 border-b border-white/[0.08] flex justify-between">
                               <span>Subtitle</span>
-                              <span className="text-[10px] text-indigo-400 font-mono">WebVTT</span>
+                              <span className="text-[10px] text-[#e11d48] font-mono">WebVTT</span>
                             </div>
                             <div className="flex flex-col gap-1 mt-1">
                               <button
                                 onClick={() => handleSubtitleChange('off')}
-                                className="flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-left transition-colors"
+                                className="flex items-center justify-between px-2.5 py-1.5 rounded-md hover:bg-white/[0.06] text-left transition-colors"
                               >
                                 <span>Mati</span>
-                                {selectedSubtitle === 'off' && <Check weight="bold" className="w-3.5 h-3.5 text-indigo-400" />}
+                                {selectedSubtitle === 'off' && <Check weight="bold" className="w-3.5 h-3.5 text-[#e11d48]" />}
                               </button>
                               <button
                                 onClick={() => handleSubtitleChange('id')}
-                                className="flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-left transition-colors"
+                                className="flex items-center justify-between px-2.5 py-1.5 rounded-md hover:bg-white/[0.06] text-left transition-colors"
                               >
                                 <span>Bahasa Indonesia</span>
-                                {selectedSubtitle === 'id' && <Check weight="bold" className="w-3.5 h-3.5 text-indigo-400" />}
+                                {selectedSubtitle === 'id' && <Check weight="bold" className="w-3.5 h-3.5 text-[#e11d48]" />}
                               </button>
                               {subtitles
                                 .filter((s) => s.lang !== 'id' && !s.label?.toLowerCase().includes('indo'))
@@ -1008,10 +1475,10 @@ export default function SeriesDetailPage() {
                                   <button
                                     key={`${sub.lang}-${idx}`}
                                     onClick={() => handleSubtitleChange(sub.lang)}
-                                    className="flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-left transition-colors"
+                                    className="flex items-center justify-between px-2.5 py-1.5 rounded-md hover:bg-white/[0.06] text-left transition-colors"
                                   >
                                     <span>{sub.label || sub.lang}</span>
-                                    {selectedSubtitle === sub.lang && <Check weight="bold" className="w-3.5 h-3.5 text-indigo-400" />}
+                                    {selectedSubtitle === sub.lang && <Check weight="bold" className="w-3.5 h-3.5 text-[#e11d48]" />}
                                   </button>
                                 ))}
                             </div>
@@ -1073,6 +1540,10 @@ export default function SeriesDetailPage() {
                 const isSelected =
                   activeEpisode?.seasonNumber === activeSeason &&
                   activeEpisode?.episodeNumber === ep.episode_number;
+                const epProg = episodeProgressMap[`${activeSeason}:${ep.episode_number}`];
+                const epPercent = epProg
+                  ? computeProgressPercent(epProg.progress_seconds, epProg.duration_seconds)
+                  : 0;
 
                 return (
                   <div
@@ -1105,6 +1576,14 @@ export default function SeriesDetailPage() {
                         EP {ep.episode_number}
                       </div>
 
+                      {/* Completed Badge */}
+                      {epProg?.completed && (
+                        <div className="absolute top-2 right-2 px-2 py-0.5 rounded bg-black/85 border border-[#00e054]/40 text-[#00e054] text-[11px] font-semibold inline-flex items-center gap-1">
+                          <CheckCircle weight="fill" className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Selesai</span>
+                        </div>
+                      )}
+
                       {/* Duration */}
                       {ep.runtime_min > 0 && (
                         <div className="absolute bottom-2 right-2 px-2 py-0.5 rounded bg-black/85 text-[11px] font-medium text-zinc-300 tabular-nums">
@@ -1118,6 +1597,18 @@ export default function SeriesDetailPage() {
                           <Play weight="fill" className="w-4 h-4" />
                         </div>
                       </div>
+
+                      {/* Per-Episode Progress Bar */}
+                      {epProg?.completed ? (
+                        <div className="absolute inset-x-0 bottom-0 h-1 bg-[#00e054]" />
+                      ) : epProg?.progress_seconds > 0 ? (
+                        <div className="absolute inset-x-0 bottom-0 h-1 bg-zinc-800">
+                          <div
+                            className="h-full bg-[#e11d48]"
+                            style={{ width: `${epPercent}%` }}
+                          />
+                        </div>
+                      ) : null}
                     </div>
 
                     {/* Info */}
@@ -1178,6 +1669,14 @@ export default function SeriesDetailPage() {
       />
       <Footer />
     </>
+  );
+}
+
+export default function SeriesDetailPage() {
+  return (
+    <Suspense fallback={<SeriesDetailFallback />}>
+      <SeriesDetailContent />
+    </Suspense>
   );
 }
 
