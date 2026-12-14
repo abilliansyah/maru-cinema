@@ -621,3 +621,104 @@ func TestAdminHandler_ImportIDLIX(t *testing.T) {
 		}
 	})
 }
+
+func TestAdminHandler_CookiesDiagnosticsAndProbe(t *testing.T) {
+	var playInfoStatus = http.StatusOK
+	var playInfoBody = `{"gateToken":"tok-abc","serverNow":1000,"unlockAt":2000}`
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/movies":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"movies":[{"id":"m1","slug":"inception-2010","hasVideo":true}]}`))
+		case "/api/watch/play-info/movie/m1":
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(playInfoStatus)
+			_, _ = w.Write([]byte(playInfoBody))
+		default:
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = w.Write([]byte(`<html><head><title>IDLIX Official</title></head><body>ok</body></html>`))
+		}
+	}))
+	defer srv.Close()
+
+	mgr := idlix.NewMirrorManager([]string{srv.URL})
+	t.Cleanup(mgr.Close)
+	resolver := idlix.NewResolver(mgr)
+
+	h := handler.NewAdminHandler(resolver, mgr)
+	r := chi.NewRouter()
+	h.Routes(r)
+
+	// 1. Initial GET /idlix-cookies
+	req1 := httptest.NewRequest(http.MethodGet, "/idlix-cookies", nil)
+	rec1 := httptest.NewRecorder()
+	r.ServeHTTP(rec1, req1)
+	if rec1.Code != http.StatusOK {
+		t.Fatalf("GET /idlix-cookies status = %d, want 200", rec1.Code)
+	}
+	if got := rec1.Header().Get("Cache-Control"); got != "private, no-store" {
+		t.Errorf("Cache-Control = %q, want private, no-store", got)
+	}
+	var status1 idlix.CookieStatus
+	if err := json.NewDecoder(rec1.Body).Decode(&status1); err != nil {
+		t.Fatalf("decode status1: %v", err)
+	}
+	if status1.Configured || status1.HealthStatus != idlix.CookieHealthUnconfigured {
+		t.Errorf("initial status = %+v, want unconfigured", status1)
+	}
+
+	// 2. POST /idlix-cookies sets untested
+	req2 := httptest.NewRequest(http.MethodPost, "/idlix-cookies", bytes.NewBufferString(`{"cookies":"session=valid123"}`))
+	req2.Header.Set("Content-Type", "application/json")
+	rec2 := httptest.NewRecorder()
+	r.ServeHTTP(rec2, req2)
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("POST /idlix-cookies status = %d, want 200", rec2.Code)
+	}
+	var setResp map[string]any
+	_ = json.NewDecoder(rec2.Body).Decode(&setResp)
+	if setResp["health_status"] != idlix.CookieHealthUntested {
+		t.Errorf("setResp health_status = %v, want %q", setResp["health_status"], idlix.CookieHealthUntested)
+	}
+
+	// 3. POST /idlix-cookies/test with 200 OK -> valid
+	req3 := httptest.NewRequest(http.MethodPost, "/idlix-cookies/test", nil)
+	rec3 := httptest.NewRecorder()
+	r.ServeHTTP(rec3, req3)
+	if rec3.Code != http.StatusOK {
+		t.Fatalf("POST /idlix-cookies/test status = %d, want 200; body = %s", rec3.Code, rec3.Body.String())
+	}
+	if got := rec3.Header().Get("Cache-Control"); got != "private, no-store" {
+		t.Errorf("Cache-Control = %q, want private, no-store", got)
+	}
+	var probe1 idlix.CookieTestResult
+	if err := json.NewDecoder(rec3.Body).Decode(&probe1); err != nil {
+		t.Fatalf("decode probe1: %v", err)
+	}
+	if !probe1.OK || probe1.HealthStatus != idlix.CookieHealthValid {
+		t.Errorf("probe1 = %+v, want OK=true health=valid", probe1)
+	}
+
+	// 4. POST /idlix-cookies/test with 401 -> expired
+	playInfoStatus = http.StatusUnauthorized
+	playInfoBody = `{"error":"Unauthorized"}`
+	req4 := httptest.NewRequest(http.MethodPost, "/idlix-cookies/test", nil)
+	rec4 := httptest.NewRecorder()
+	r.ServeHTTP(rec4, req4)
+	var probe2 idlix.CookieTestResult
+	_ = json.NewDecoder(rec4.Body).Decode(&probe2)
+	if probe2.OK || probe2.HealthStatus != idlix.CookieHealthExpired || probe2.HTTPStatus != 401 {
+		t.Errorf("probe2 = %+v, want OK=false health=expired status=401", probe2)
+	}
+
+	// 5. DELETE /idlix-cookies resets to unconfigured
+	req5 := httptest.NewRequest(http.MethodDelete, "/idlix-cookies", nil)
+	rec5 := httptest.NewRecorder()
+	r.ServeHTTP(rec5, req5)
+	var delResp map[string]any
+	_ = json.NewDecoder(rec5.Body).Decode(&delResp)
+	if delResp["health_status"] != idlix.CookieHealthUnconfigured {
+		t.Errorf("delResp health_status = %v, want %q", delResp["health_status"], idlix.CookieHealthUnconfigured)
+	}
+}

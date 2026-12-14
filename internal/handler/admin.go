@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -48,6 +49,7 @@ func (h *AdminHandler) SetSyncer(syncer SyncManager) {
 func (h *AdminHandler) Routes(r chi.Router) {
 	r.Get("/idlix-cookies", h.HandleGetCookiesStatus)
 	r.Post("/idlix-cookies", h.HandleSetPremiumCookies)
+	r.Post("/idlix-cookies/test", h.HandleTestCookies)
 	r.Delete("/idlix-cookies", h.HandleClearCookies)
 	r.Get("/idlix-mirrors", h.HandleGetMirrors)
 	r.Post("/idlix-mirrors/discover", h.HandleDiscoverMirrors)
@@ -67,6 +69,12 @@ type SetPremiumCookiesRequest struct {
 
 // HandleSetPremiumCookies sets IDLIX Premium authentication cookies for 1080p access.
 func (h *AdminHandler) HandleSetPremiumCookies(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	if h.resolver == nil {
+		writeError(w, http.StatusServiceUnavailable, "IDLIX resolver is not configured")
+		return
+	}
+
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	var req SetPremiumCookiesRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -74,37 +82,67 @@ func (h *AdminHandler) HandleSetPremiumCookies(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	if req.Cookies == "" {
+	if strings.TrimSpace(req.Cookies) == "" {
 		writeError(w, http.StatusBadRequest, "Cookies field is required")
 		return
 	}
 
 	h.resolver.SetPremiumCookies(req.Cookies)
-	slog.Info("premium cookies updated successfully")
+	details := h.resolver.GetCookieDetails()
+	slog.Info("premium cookies updated successfully", "length", details.Length)
 
 	writeJSON(w, http.StatusOK, map[string]interface{}{
-		"success": true,
-		"message": "IDLIX Premium cookies configured. 1080p streams will now be available.",
+		"success":       true,
+		"configured":    details.Configured,
+		"length":        details.Length,
+		"health_status": details.HealthStatus,
+		"message":       "IDLIX Premium cookies configured. 1080p streams will now be available.",
 	})
 }
 
-// HandleGetCookiesStatus returns whether IDLIX session/premium cookies are configured.
+// HandleGetCookiesStatus returns whether IDLIX session/premium cookies are configured and their runtime health.
 func (h *AdminHandler) HandleGetCookiesStatus(w http.ResponseWriter, r *http.Request) {
-	configured, length := h.resolver.GetCookiesStatus()
-	writeJSON(w, http.StatusOK, map[string]interface{}{
-		"configured": configured,
-		"length":     length,
-	})
+	w.Header().Set("Cache-Control", "private, no-store")
+	if h.resolver == nil {
+		writeError(w, http.StatusServiceUnavailable, "IDLIX resolver is not configured")
+		return
+	}
+	writeJSON(w, http.StatusOK, h.resolver.GetCookieDetails())
+}
+
+// HandleTestCookies performs a fast read-only check of current IDLIX session cookies against the active mirror.
+func (h *AdminHandler) HandleTestCookies(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	if h.resolver == nil {
+		writeError(w, http.StatusServiceUnavailable, "IDLIX resolver is not configured")
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+
+	res := h.resolver.TestCookies(ctx)
+	slog.Info("idlix cookie probe completed", "ok", res.OK, "health_status", res.HealthStatus, "http_status", res.HTTPStatus, "active_mirror", res.ActiveMirror)
+	writeJSON(w, http.StatusOK, res)
 }
 
 // HandleClearCookies removes stored IDLIX session/premium cookies.
 func (h *AdminHandler) HandleClearCookies(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	if h.resolver == nil {
+		writeError(w, http.StatusServiceUnavailable, "IDLIX resolver is not configured")
+		return
+	}
+
 	h.resolver.ClearPremiumCookies()
+	details := h.resolver.GetCookieDetails()
 	slog.Info("premium cookies cleared")
 	writeJSON(w, http.StatusOK, map[string]interface{}{
-		"success":    true,
-		"configured": false,
-		"message":    "IDLIX cookies cleared",
+		"success":       true,
+		"configured":    details.Configured,
+		"length":        details.Length,
+		"health_status": details.HealthStatus,
+		"message":       "IDLIX cookies cleared",
 	})
 }
 

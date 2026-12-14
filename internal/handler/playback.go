@@ -2,6 +2,7 @@ package handler
 
 import (
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 
@@ -9,6 +10,13 @@ import (
 
 	"github.com/abilliansyah/film-api/internal/domain"
 	"github.com/abilliansyah/film-api/internal/service"
+)
+
+const (
+	errCodeIDLIXSessionExpired = "idlix_session_expired"
+	errCodeUpstreamUnavailable = "upstream_unavailable"
+	msgIDLIXSessionExpired     = "Sesi sumber video IDLIX telah kedaluwarsa atau memerlukan verifikasi."
+	msgUpstreamUnavailable     = "Server sumber video sedang sibuk atau tidak dapat dijangkau."
 )
 
 // PlaybackHandler issues signed playback URLs.
@@ -32,20 +40,27 @@ type playbackResponse struct {
 }
 
 func (h *PlaybackHandler) url(w http.ResponseWriter, r *http.Request) {
-	info, err := h.playback.Playback(r.Context(), chi.URLParam(r, "slug"))
+	w.Header().Set("Cache-Control", "private, no-store")
+	slug := chi.URLParam(r, "slug")
+
+	info, err := h.playback.Playback(r.Context(), slug)
 	if errors.Is(err, domain.ErrFilmNotFound) {
 		writeError(w, http.StatusNotFound, "film not found")
 		return
 	}
 	if err != nil {
-		// Distinguish policy errors from upstream failures
 		msg := err.Error()
 		if strings.Contains(msg, "not available for playback") {
 			writeError(w, http.StatusForbidden, msg)
 			return
 		}
-		// Upstream resolution failures (IDLIX 404, timeout, rate limit)
-		writeError(w, http.StatusBadGateway, msg)
+		if errors.Is(err, domain.ErrUpstreamSessionExpired) {
+			slog.Warn("film playback upstream session expired", "slug", slug, "code", errCodeIDLIXSessionExpired, "error", err)
+			writeErrorCode(w, http.StatusBadGateway, errCodeIDLIXSessionExpired, msgIDLIXSessionExpired)
+			return
+		}
+		slog.Warn("film playback upstream failure", "slug", slug, "code", errCodeUpstreamUnavailable, "error", err)
+		writeErrorCode(w, http.StatusBadGateway, errCodeUpstreamUnavailable, msgUpstreamUnavailable)
 		return
 	}
 	writeJSON(w, http.StatusOK, playbackResponse{URL: info.URL, Subtitles: info.Subtitles})

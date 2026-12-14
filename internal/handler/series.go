@@ -133,6 +133,7 @@ func (h *SeriesHandler) related(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *SeriesHandler) playback(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	slug := chi.URLParam(r, "slug")
 	seasonNum := atoiDefault(chi.URLParam(r, "season"), 1)
 	episodeNum := atoiDefault(chi.URLParam(r, "episode"), 1)
@@ -154,12 +155,18 @@ func (h *SeriesHandler) playback(w http.ResponseWriter, r *http.Request) {
 
 	info, err := h.resolver.ResolveEpisodeStream(r.Context(), slug, seasonNum, episodeNum, epID)
 	if err != nil {
+		if errors.Is(err, domain.ErrUpstreamSessionExpired) {
+			slog.Warn("series playback upstream session expired", "slug", slug, "season", seasonNum, "episode", episodeNum, "code", errCodeIDLIXSessionExpired, "error", err)
+			writeErrorCode(w, http.StatusBadGateway, errCodeIDLIXSessionExpired, msgIDLIXSessionExpired)
+			return
+		}
 		msg := err.Error()
 		if strings.Contains(msg, "not found") || strings.Contains(msg, "tidak ditemukan") {
 			writeError(w, http.StatusNotFound, msg)
 			return
 		}
-		writeError(w, http.StatusBadGateway, msg)
+		slog.Warn("series playback upstream failure", "slug", slug, "season", seasonNum, "episode", episodeNum, "code", errCodeUpstreamUnavailable, "error", err)
+		writeErrorCode(w, http.StatusBadGateway, errCodeUpstreamUnavailable, msgUpstreamUnavailable)
 		return
 	}
 

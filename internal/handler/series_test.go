@@ -280,3 +280,88 @@ func TestSeriesHandler_Related_200And404(t *testing.T) {
 		}
 	})
 }
+
+type stubSeriesPlaybackResolver struct {
+	info domain.PlaybackInfo
+	err  error
+}
+
+func (s *stubSeriesPlaybackResolver) ResolveEpisodeStream(ctx context.Context, seriesSlug string, seasonNum, episodeNum int, episodeID string) (domain.PlaybackInfo, error) {
+	return s.info, s.err
+}
+
+func TestSeriesHandler_Playback_ErrorCodesAndCacheControl(t *testing.T) {
+	t.Run("wrapped ErrUpstreamSessionExpired returns 502 with code idlix_session_expired", func(t *testing.T) {
+		repo := &stubSeriesRepo{}
+		resolver := &stubSeriesPlaybackResolver{
+			err: errors.Join(domain.ErrUpstreamSessionExpired, errors.New("episode play-info HTTP 401")),
+		}
+		h := NewSeriesHandler(service.NewSeriesService(repo, nil), resolver)
+		r := chi.NewRouter()
+		h.PlaybackRoutes(r)
+
+		req := httptest.NewRequest(http.MethodGet, "/series/cycle-of-sin-2026/seasons/1/episodes/1/playback", nil)
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusBadGateway {
+			t.Fatalf("status = %d, want 502; body = %s", rec.Code, rec.Body.String())
+		}
+		if got := rec.Header().Get("Cache-Control"); got != "private, no-store" {
+			t.Errorf("Cache-Control = %q, want %q", got, "private, no-store")
+		}
+		var body map[string]string
+		if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+			t.Fatalf("decode json: %v", err)
+		}
+		if body["code"] != "idlix_session_expired" {
+			t.Errorf("code = %q, want %q", body["code"], "idlix_session_expired")
+		}
+	})
+
+	t.Run("generic upstream error returns 502 with code upstream_unavailable", func(t *testing.T) {
+		repo := &stubSeriesRepo{}
+		resolver := &stubSeriesPlaybackResolver{
+			err: errors.New("upstream gateway timeout"),
+		}
+		h := NewSeriesHandler(service.NewSeriesService(repo, nil), resolver)
+		r := chi.NewRouter()
+		h.PlaybackRoutes(r)
+
+		req := httptest.NewRequest(http.MethodGet, "/series/cycle-of-sin-2026/seasons/1/episodes/1/playback", nil)
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusBadGateway {
+			t.Fatalf("status = %d, want 502; body = %s", rec.Code, rec.Body.String())
+		}
+		if got := rec.Header().Get("Cache-Control"); got != "private, no-store" {
+			t.Errorf("Cache-Control = %q, want %q", got, "private, no-store")
+		}
+		var body map[string]string
+		if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+			t.Fatalf("decode json: %v", err)
+		}
+		if body["code"] != "upstream_unavailable" {
+			t.Errorf("code = %q, want %q", body["code"], "upstream_unavailable")
+		}
+	})
+
+	t.Run("not found error returns 404", func(t *testing.T) {
+		repo := &stubSeriesRepo{}
+		resolver := &stubSeriesPlaybackResolver{
+			err: errors.New("episode ID not found for show S1E9"),
+		}
+		h := NewSeriesHandler(service.NewSeriesService(repo, nil), resolver)
+		r := chi.NewRouter()
+		h.PlaybackRoutes(r)
+
+		req := httptest.NewRequest(http.MethodGet, "/series/show/seasons/1/episodes/9/playback", nil)
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("status = %d, want 404; body = %s", rec.Code, rec.Body.String())
+		}
+	})
+}
