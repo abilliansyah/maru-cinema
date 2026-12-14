@@ -9,7 +9,7 @@ This document is the primary context file for AI coding agents working on **MARU
 **MARU Cinema** is a full-stack **hybrid streaming + Letterboxd-style film community platform** built with:
 - **Backend**: Go (`chi/v5`, `database/sql` + MySQL 8, `slog`, opaque `maru_session` HttpOnly cookie auth, bcrypt, `net/smtp`) serving port `8080`.
 - **Frontend**: Next.js 14 App Router (`frontend/`, React, Tailwind CSS, `@phosphor-icons/react`, `hls.js`) serving port `3000`.
-- **Database**: MySQL 8 (`InnoDB`, `utf8mb4_unicode_ci`) with migrations `000001` through `0014` in `migrations/`.
+- **Database**: MySQL 8 (`InnoDB`, `utf8mb4_unicode_ci`) with migrations `000001` through `0015` in `migrations/` (including `0015_series_episode_progress` for `watch_history` `season_number`/`episode_number` + `series_episode_progress`).
 - **External Integrations**:
   - **IDLIX dynamic mirrors** (`internal/idlix/`): auto-discovery & persistence (`MirrorManager`), HLS/subtitle stream resolution (`Resolver` with MySQL-persisted session cookies), periodic incremental auto-sync & on-demand search/import (`CatalogSyncer`), and series season/episode fetching (`SeriesFetcher`).
   - **TMDB API** (`frontend/lib/tmdb.js`, `frontend/app/api/featured/route.js`, `frontend/app/api/tmdb/route.js`): key rotation manager, HD `/original` backdrops, official PNG title logos, taglines, ratings, and YouTube trailer auto-lookup.
@@ -36,16 +36,16 @@ internal/
   router/                   # Chi router wiring, CORS (GET/POST/PUT/PATCH/DELETE/OPTIONS), Gzip Compress(5)
   idlix/                    # MirrorManager, Resolver, CatalogSyncer, SeriesFetcher, cookie parser
   ingest/                   # Shared scraper HTTP client & normalization utilities
-migrations/                 # SQL schema & index migrations (000001..0014)
+migrations/                 # SQL schema & index migrations (000001..0015)
 frontend/
   app/                      # Next.js App Router pages & server API routes (/api/featured, /api/tmdb, /api/tmdb-status)
-  components/               # Navbar, HeroSection, FilmCard, SeriesCard, FilmRow, SeriesRow, FilmGrid, CatalogFilterBar, EmailVerificationBanner, Footer
-  components/detail/        # CastCarousel, TrailerModal, RelatedMediaRow
+  components/               # Navbar, HeroSection, FilmCard, SeriesCard, FilmRow, SeriesRow, ContinueWatchingRow, FilmGrid, CatalogFilterBar, EmailVerificationBanner, Footer
+  components/detail/        # CastCarousel, TrailerModal, RelatedMediaRow, AutoNextOverlay
   components/community/     # StarRating, RatingHistogram, ReviewCard, ListCollageCard, MediaActionBar, modals, CommunityReviewsSection
   components/settings/      # Account & security management panels (/pengaturan)
   components/admin/         # CatalogSyncPanel, IDLIXImportPanel
   hooks/                    # useAuth (hydrates GET /auth/me), useWatchlist
-  lib/                      # api.js (Go API client), tmdb.js (server-only!), youtube.js, catalogFilters.js, communityHelpers.js
+  lib/                      # api.js (Go API client), tmdb.js (server-only!), youtube.js, catalogFilters.js, communityHelpers.js, seriesPlayback.js
   lib/__tests__/            # Node test runner unit tests (*.test.mjs)
 docs/superpowers/           # Design specs & implementation plans
 ```
@@ -95,6 +95,10 @@ Never import `net/http` or `database/sql` inside `internal/domain` or `internal/
 - `liked: true` without `watched: true` is allowed.
 - Clearing all fields (`!watched && !liked && rating == nil && trimmed review_text == ""`) auto-deletes the row and returns `204 No Content`.
 
+### Watch History & Series Episode Progress (`/history*`)
+- `GET /history`, `POST /history`, `DELETE /history/{mediaType}/{slug}`, and `GET /history/series/{slug}` require `middleware.RequireAuth` and set `Cache-Control: private, no-store`.
+- `watch_history` (with `season_number`/`episode_number`) and `series_episode_progress` are strictly independent from `user_media_logs`.
+
 ### Search & Catalog Rules
 - `FilmStore.Search` uses 2-tier search:
   1. **Tier 1**: MySQL FULLTEXT `BOOLEAN MODE` with **InnoDB default stopwords** (`the`, `of`, `in`, `a`, `to`, `for`, etc.) and tokens `< 3` chars stripped so titles like `"the sixth"` match `"The Sixth Sense"`.
@@ -125,7 +129,7 @@ Never import `net/http` or `database/sql` inside `internal/domain` or `internal/
 
 1. **TMDB API keys live in `frontend/.env.local`**, NOT only root `.env` — Next.js only reads `frontend/.env.local`. Never print or commit actual keys/cookies.
 2. **Client bundle safety**: Never import `frontend/lib/tmdb.js` from a `'use client'` component (e.g., `HeroSection.jsx`) because `tmdb.js` instantiates `TMDBKeyManager` at module top level.
-3. **`useSearchParams()` in Next.js 14**: Any page using `useSearchParams()` (`/films`, `/series`, `/search`, `/login`, `/lists`) MUST wrap the inner component in `<Suspense>` or `npm run build` will fail.
+3. **`useSearchParams()` in Next.js 14**: Any page using `useSearchParams()` (`/films`, `/series`, `/series/[slug]`, `/search`, `/login`, `/lists`) MUST wrap the inner component in `<Suspense>` or `npm run build` will fail.
 4. **Next.js `images.unoptimized: true`**: Keep `unoptimized: true` in `frontend/next.config.js` so TMDB CDN posters load directly without Node.js CPU re-encoding.
 5. **Dev server after `npm run build`**: Running `npm run build` while `npm run dev` is active invalidates `.next/`; always restart `npm run dev` afterwards.
 6. **CORS methods & headers**: `internal/router/cors.go` MUST allow `GET, POST, PUT, PATCH, DELETE, OPTIONS`, `Access-Control-Allow-Credentials: true`, and headers `Content-Type, X-Admin-Key` (`Authorization` was dropped with `maru_session` cookie-only auth).
