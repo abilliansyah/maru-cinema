@@ -90,10 +90,14 @@ type WatchlistRepository interface {
 	ListSeries(ctx context.Context, userID int64) ([]domain.Series, error)
 }
 
-// HistoryRepository persists per-user playback watch history.
+// HistoryRepository persists per-user playback watch history and per-episode series progress.
 type HistoryRepository interface {
 	Upsert(ctx context.Context, item domain.WatchHistoryItem) error
 	List(ctx context.Context, userID int64, limit int) ([]domain.WatchHistoryItem, error)
+	Delete(ctx context.Context, userID int64, mediaType, mediaSlug string) error
+	GetByMedia(ctx context.Context, userID int64, mediaType, mediaSlug string) (*domain.WatchHistoryItem, error)
+	UpsertEpisodeProgress(ctx context.Context, userID int64, ep domain.EpisodeProgress) error
+	ListEpisodeProgress(ctx context.Context, userID int64, seriesSlug string) ([]domain.EpisodeProgress, error)
 }
 
 // PasswordHasher hides the hashing algorithm from the use cases.

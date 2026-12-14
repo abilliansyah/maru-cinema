@@ -36,6 +36,22 @@ func (s *stubHistoryRepo) List(ctx context.Context, userID int64, limit int) ([]
 	return s.items, nil
 }
 
+func (s *stubHistoryRepo) Delete(ctx context.Context, userID int64, mediaType, mediaSlug string) error {
+	return s.err
+}
+
+func (s *stubHistoryRepo) GetByMedia(ctx context.Context, userID int64, mediaType, mediaSlug string) (*domain.WatchHistoryItem, error) {
+	return nil, s.err
+}
+
+func (s *stubHistoryRepo) UpsertEpisodeProgress(ctx context.Context, userID int64, ep domain.EpisodeProgress) error {
+	return s.err
+}
+
+func (s *stubHistoryRepo) ListEpisodeProgress(ctx context.Context, userID int64, seriesSlug string) ([]domain.EpisodeProgress, error) {
+	return []domain.EpisodeProgress{}, s.err
+}
+
 type stubTokenVerifier struct {
 	userID int64
 }
