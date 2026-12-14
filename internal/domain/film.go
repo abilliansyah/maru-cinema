@@ -11,6 +11,10 @@ import (
 // ErrFilmNotFound is returned when no film matches the requested identifier.
 var ErrFilmNotFound = errors.New("film not found")
 
+// ErrUpstreamSessionExpired is returned when the upstream streaming provider
+// rejects playback due to expired/missing session cookies or verification gates.
+var ErrUpstreamSessionExpired = errors.New("upstream session expired or verification required")
+
 // Film is a catalog entry. Its critical data and rules would exist even on paper.
 type Film struct {
 	ID          int64     `json:"id"`

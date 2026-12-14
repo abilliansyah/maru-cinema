@@ -1,6 +1,7 @@
 package idlix
 
 import (
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -10,6 +11,14 @@ import (
 // Format: "cookie1=value1; cookie2=value2; cookie3=value3"
 func ParseCookieString(cookieStr string, targetURL *url.URL) []*http.Cookie {
 	var cookies []*http.Cookie
+	host := ""
+	isHTTPS := false
+	if targetURL != nil {
+		host = targetURL.Hostname()
+		isHTTPS = strings.EqualFold(targetURL.Scheme, "https")
+	}
+	useDomainAttr := host != "" && net.ParseIP(host) == nil && strings.Contains(host, ".")
+
 	parts := strings.Split(cookieStr, ";")
 	for _, part := range parts {
 		part = strings.TrimSpace(part)
@@ -18,11 +27,20 @@ func ParseCookieString(cookieStr string, targetURL *url.URL) []*http.Cookie {
 		}
 		kv := strings.SplitN(part, "=", 2)
 		if len(kv) == 2 {
+			name := strings.TrimSpace(kv[0])
+			if name == "" {
+				continue
+			}
+			domain := ""
+			if useDomainAttr && !strings.HasPrefix(name, "__Host-") {
+				domain = host
+			}
 			cookies = append(cookies, &http.Cookie{
-				Name:   strings.TrimSpace(kv[0]),
+				Name:   name,
 				Value:  strings.TrimSpace(kv[1]),
 				Path:   "/",
-				Domain: targetURL.Host,
+				Domain: domain,
+				Secure: isHTTPS && (strings.HasPrefix(name, "__Host-") || strings.HasPrefix(name, "__Secure-")),
 			})
 		}
 	}

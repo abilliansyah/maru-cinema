@@ -24,7 +24,35 @@ const (
 	maxCacheEntries        = 1000
 	idlixCookiesSettingKey = "idlix_cookies"
 	cookieStoreTimeout     = 3 * time.Second
+	maxErrorBodyReadBytes  = 512
+	maxErrorSnippetChars   = 180
+	maxStoredCookieErrLen  = 200
+
+	CookieHealthUnconfigured = "unconfigured"
+	CookieHealthUntested     = "untested"
+	CookieHealthValid        = "valid"
+	CookieHealthExpired      = "expired"
+	CookieHealthError        = "error"
 )
+
+// CookieStatus describes the configuration and runtime health of IDLIX session cookies.
+type CookieStatus struct {
+	Configured    bool       `json:"configured"`
+	Length        int        `json:"length"`
+	HealthStatus  string     `json:"health_status"`
+	LastCheckedAt *time.Time `json:"last_checked_at,omitempty"`
+	LastError     string     `json:"last_error,omitempty"`
+}
+
+// CookieTestResult holds the outcome of a read-only cookie health probe against the active mirror.
+type CookieTestResult struct {
+	OK           bool      `json:"ok"`
+	HealthStatus string    `json:"health_status"`
+	HTTPStatus   int       `json:"http_status"`
+	ActiveMirror string    `json:"active_mirror"`
+	Message      string    `json:"message"`
+	CheckedAt    time.Time `json:"checked_at"`
+}
 
 // CookiePersistence abstracts persistent key-value storage for IDLIX session cookies.
 type CookiePersistence interface {
@@ -46,6 +74,10 @@ type Resolver struct {
 	cache          map[string]idlixStreamEntry
 	inflight       map[string]chan struct{}
 	premiumCookies string
+	cookieGen      uint64
+	cookieHealth   string
+	lastCheckedAt  *time.Time
+	lastCookieErr  string
 	mirrors        *MirrorManager
 	store          CookiePersistence
 }
@@ -58,10 +90,11 @@ func NewResolver(mirrors *MirrorManager) *Resolver {
 // NewResolverWithStore constructs a new IDLIX stream resolver and loads persisted cookies if store is non-nil.
 func NewResolverWithStore(mirrors *MirrorManager, store CookiePersistence) *Resolver {
 	r := &Resolver{
-		cache:    make(map[string]idlixStreamEntry),
-		inflight: make(map[string]chan struct{}),
-		mirrors:  mirrors,
-		store:    store,
+		cache:        make(map[string]idlixStreamEntry),
+		inflight:     make(map[string]chan struct{}),
+		cookieHealth: CookieHealthUnconfigured,
+		mirrors:      mirrors,
+		store:        store,
 	}
 
 	if store != nil {
@@ -73,6 +106,8 @@ func NewResolverWithStore(mirrors *MirrorManager, store CookiePersistence) *Reso
 			log.Printf("[IDLIX] Warning: failed to load persisted cookies: %v", err)
 		} else if trimmed := strings.TrimSpace(val); trimmed != "" {
 			r.premiumCookies = trimmed
+			r.cookieGen = 1
+			r.cookieHealth = CookieHealthUntested
 			log.Printf("[IDLIX] Loaded persisted cookies (length: %d chars)", len(trimmed))
 		}
 	}
@@ -117,6 +152,14 @@ func (r *Resolver) SetPremiumCookies(cookieString string) {
 
 	r.mu.Lock()
 	r.premiumCookies = trimmed
+	r.cookieGen++
+	r.lastCheckedAt = nil
+	r.lastCookieErr = ""
+	if trimmed != "" {
+		r.cookieHealth = CookieHealthUntested
+	} else {
+		r.cookieHealth = CookieHealthUnconfigured
+	}
 	r.mu.Unlock()
 
 	log.Printf("[IDLIX] Premium cookies configured (length: %d chars)", len(trimmed))
@@ -137,10 +180,42 @@ func (r *Resolver) GetCookiesStatus() (bool, int) {
 	return r.premiumCookies != "", len(r.premiumCookies)
 }
 
+// GetCookieDetails returns configuration and runtime health metadata for IDLIX cookies.
+func (r *Resolver) GetCookieDetails() CookieStatus {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	configured := r.premiumCookies != ""
+	health := r.cookieHealth
+	if !configured {
+		health = CookieHealthUnconfigured
+	} else if health == "" || health == CookieHealthUnconfigured {
+		health = CookieHealthUntested
+	}
+
+	var checkedCopy *time.Time
+	if r.lastCheckedAt != nil {
+		t := *r.lastCheckedAt
+		checkedCopy = &t
+	}
+
+	return CookieStatus{
+		Configured:    configured,
+		Length:        len(r.premiumCookies),
+		HealthStatus:  health,
+		LastCheckedAt: checkedCopy,
+		LastError:     r.lastCookieErr,
+	}
+}
+
 // ClearPremiumCookies removes stored IDLIX session/premium cookies.
 func (r *Resolver) ClearPremiumCookies() {
 	r.mu.Lock()
 	r.premiumCookies = ""
+	r.cookieGen++
+	r.cookieHealth = CookieHealthUnconfigured
+	r.lastCheckedAt = nil
+	r.lastCookieErr = ""
 	r.mu.Unlock()
 
 	log.Printf("[IDLIX] Premium cookies cleared")
@@ -151,6 +226,297 @@ func (r *Resolver) ClearPremiumCookies() {
 		if err := r.store.DeleteSetting(ctx, idlixCookiesSettingKey); err != nil {
 			log.Printf("[IDLIX] Warning: failed to delete persisted cookies: %v", err)
 		}
+	}
+}
+
+func sanitizeSingleLine(s string, maxLen int) string {
+	collapsed := strings.Join(strings.Fields(s), " ")
+	if maxLen > 0 && len(collapsed) > maxLen {
+		return collapsed[:maxLen]
+	}
+	return collapsed
+}
+
+func readErrorSnippet(body io.Reader) string {
+	if body == nil {
+		return ""
+	}
+	raw, err := io.ReadAll(io.LimitReader(body, maxErrorBodyReadBytes))
+	if err != nil || len(raw) == 0 {
+		return ""
+	}
+	return sanitizeSingleLine(string(raw), maxErrorSnippetChars)
+}
+
+func classifyUpstreamError(stage string, statusCode int, body io.Reader) (err error, isAuthErr bool, summary string) {
+	snippet := readErrorSnippet(body)
+	if snippet != "" {
+		summary = fmt.Sprintf("%s HTTP %d: %s", stage, statusCode, snippet)
+	} else {
+		summary = fmt.Sprintf("%s HTTP %d", stage, statusCode)
+	}
+
+	lowerSnippet := strings.ToLower(snippet)
+	isAuthErr = statusCode == http.StatusUnauthorized ||
+		statusCode == http.StatusForbidden ||
+		strings.Contains(lowerSnippet, "verification_required")
+
+	if isAuthErr {
+		return fmt.Errorf("%w: %s", domain.ErrUpstreamSessionExpired, summary), true, summary
+	}
+	return errors.New(summary), false, summary
+}
+
+func (r *Resolver) recordCookieHealth(gen uint64, status, errMsg string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if gen != r.cookieGen {
+		return
+	}
+	if r.premiumCookies == "" {
+		r.cookieHealth = CookieHealthUnconfigured
+		r.lastCookieErr = ""
+		return
+	}
+	now := time.Now()
+	r.lastCheckedAt = &now
+	r.cookieHealth = status
+	if status == CookieHealthValid {
+		r.lastCookieErr = ""
+	} else {
+		r.lastCookieErr = sanitizeSingleLine(errMsg, maxStoredCookieErrLen)
+	}
+}
+
+func extractSampleMovieID(raw []byte) string {
+	var list []idlixMovieMeta
+	if err := json.Unmarshal(raw, &list); err == nil {
+		return pickMovieID(list)
+	}
+	var wrapped struct {
+		Movies []idlixMovieMeta `json:"movies"`
+		Data   []idlixMovieMeta `json:"data"`
+		Items  []idlixMovieMeta `json:"items"`
+	}
+	if err := json.Unmarshal(raw, &wrapped); err == nil {
+		for _, candidate := range [][]idlixMovieMeta{wrapped.Movies, wrapped.Data, wrapped.Items} {
+			if id := pickMovieID(candidate); id != "" {
+				return id
+			}
+		}
+	}
+	return ""
+}
+
+func pickMovieID(items []idlixMovieMeta) string {
+	var fallback string
+	for _, m := range items {
+		id := strings.TrimSpace(m.ID)
+		if id == "" {
+			continue
+		}
+		if m.HasVideo {
+			return id
+		}
+		if fallback == "" {
+			fallback = id
+		}
+	}
+	return fallback
+}
+
+// TestCookies performs a fast, read-only check against the active IDLIX mirror's play-info
+// endpoint using the currently configured cookies (never bypassing verification gates).
+func (r *Resolver) TestCookies(ctx context.Context) CookieTestResult {
+	checkedAt := time.Now()
+	if r.mirrors == nil {
+		return CookieTestResult{
+			OK:           false,
+			HealthStatus: CookieHealthError,
+			Message:      "Mirror manager belum dikonfigurasi.",
+			CheckedAt:    checkedAt,
+		}
+	}
+
+	baseMirror := strings.TrimRight(strings.TrimSpace(r.mirrors.GetActiveMirror()), "/")
+	if baseMirror == "" {
+		return CookieTestResult{
+			OK:           false,
+			HealthStatus: CookieHealthError,
+			Message:      "Tidak ada mirror IDLIX aktif yang tersedia.",
+			CheckedAt:    checkedAt,
+		}
+	}
+
+	r.mu.RLock()
+	premCookies := r.premiumCookies
+	gen := r.cookieGen
+	r.mu.RUnlock()
+
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{
+		Timeout:   15 * time.Second,
+		Jar:       jar,
+		Transport: newResolverTransport(),
+	}
+	if premCookies != "" {
+		if idlixURL, err := url.Parse(baseMirror); err == nil {
+			jar.SetCookies(idlixURL, ParseCookieString(premCookies, idlixURL))
+		}
+	}
+
+	moviesURL := fmt.Sprintf("%s/api/movies?page=1", baseMirror)
+	moviesReq, err := http.NewRequestWithContext(ctx, http.MethodGet, moviesURL, nil)
+	if err != nil {
+		return CookieTestResult{
+			OK:           false,
+			HealthStatus: CookieHealthError,
+			ActiveMirror: baseMirror,
+			Message:      "Gagal menyiapkan permintaan uji katalog mirror.",
+			CheckedAt:    checkedAt,
+		}
+	}
+	moviesReq.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
+	moviesReq.Header.Set("Accept", "application/json, text/plain, */*")
+
+	moviesResp, err := client.Do(moviesReq)
+	if err != nil {
+		return CookieTestResult{
+			OK:           false,
+			HealthStatus: CookieHealthError,
+			ActiveMirror: baseMirror,
+			Message:      fmt.Sprintf("Gagal menghubungi mirror aktif (%s): %v", baseMirror, err),
+			CheckedAt:    checkedAt,
+		}
+	}
+	moviesBody, _ := io.ReadAll(io.LimitReader(moviesResp.Body, 256*1024))
+	moviesResp.Body.Close()
+
+	if moviesResp.StatusCode != http.StatusOK {
+		return CookieTestResult{
+			OK:           false,
+			HealthStatus: CookieHealthError,
+			HTTPStatus:   moviesResp.StatusCode,
+			ActiveMirror: baseMirror,
+			Message:      fmt.Sprintf("Mirror aktif mengembalikan HTTP %d saat mengambil sampel film.", moviesResp.StatusCode),
+			CheckedAt:    checkedAt,
+		}
+	}
+
+	sampleID := extractSampleMovieID(moviesBody)
+	if sampleID == "" {
+		return CookieTestResult{
+			OK:           false,
+			HealthStatus: CookieHealthError,
+			HTTPStatus:   moviesResp.StatusCode,
+			ActiveMirror: baseMirror,
+			Message:      "Tidak dapat menemukan sampel film pada mirror aktif untuk menguji sesi.",
+			CheckedAt:    checkedAt,
+		}
+	}
+
+	playInfoURL := fmt.Sprintf("%s/api/watch/play-info/movie/%s", baseMirror, sampleID)
+	infoReq, err := http.NewRequestWithContext(ctx, http.MethodGet, playInfoURL, nil)
+	if err != nil {
+		return CookieTestResult{
+			OK:           false,
+			HealthStatus: CookieHealthError,
+			ActiveMirror: baseMirror,
+			Message:      "Gagal menyiapkan permintaan uji play-info.",
+			CheckedAt:    checkedAt,
+		}
+	}
+	infoReq.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
+	infoReq.Header.Set("Referer", fmt.Sprintf("%s/", baseMirror))
+	infoReq.Header.Set("Accept", "application/json, text/plain, */*")
+
+	infoResp, err := client.Do(infoReq)
+	if err != nil {
+		return CookieTestResult{
+			OK:           false,
+			HealthStatus: CookieHealthError,
+			ActiveMirror: baseMirror,
+			Message:      fmt.Sprintf("Gagal menguji endpoint play-info: %v", err),
+			CheckedAt:    checkedAt,
+		}
+	}
+	defer infoResp.Body.Close()
+
+	if infoResp.StatusCode != http.StatusOK {
+		_, isAuthErr, summary := classifyUpstreamError("play-info", infoResp.StatusCode, infoResp.Body)
+		if isAuthErr {
+			r.recordCookieHealth(gen, CookieHealthExpired, summary)
+			msg := fmt.Sprintf("Cookie sesi ditolak oleh mirror %s (HTTP %d). Silakan ambil cookie baru dari browser.", baseMirror, infoResp.StatusCode)
+			if premCookies == "" {
+				msg = fmt.Sprintf("Sesi tanpa cookie ditolak oleh mirror %s (HTTP %d). Silakan masukkan cookie sesi dari browser.", baseMirror, infoResp.StatusCode)
+			}
+			return CookieTestResult{
+				OK:           false,
+				HealthStatus: CookieHealthExpired,
+				HTTPStatus:   infoResp.StatusCode,
+				ActiveMirror: baseMirror,
+				Message:      msg,
+				CheckedAt:    checkedAt,
+			}
+		}
+		return CookieTestResult{
+			OK:           false,
+			HealthStatus: CookieHealthError,
+			HTTPStatus:   infoResp.StatusCode,
+			ActiveMirror: baseMirror,
+			Message:      fmt.Sprintf("Mirror %s mengembalikan gangguan sementara (%s).", baseMirror, summary),
+			CheckedAt:    checkedAt,
+		}
+	}
+
+	rawInfo, err := io.ReadAll(io.LimitReader(infoResp.Body, 32*1024))
+	if err != nil {
+		return CookieTestResult{
+			OK:           false,
+			HealthStatus: CookieHealthError,
+			HTTPStatus:   infoResp.StatusCode,
+			ActiveMirror: baseMirror,
+			Message:      "Gagal membaca respons play-info dari mirror aktif.",
+			CheckedAt:    checkedAt,
+		}
+	}
+	if strings.Contains(strings.ToLower(string(rawInfo)), "verification_required") {
+		summary := "play-info 200: VERIFICATION_REQUIRED"
+		r.recordCookieHealth(gen, CookieHealthExpired, summary)
+		return CookieTestResult{
+			OK:           false,
+			HealthStatus: CookieHealthExpired,
+			HTTPStatus:   infoResp.StatusCode,
+			ActiveMirror: baseMirror,
+			Message:      fmt.Sprintf("Mirror %s meminta verifikasi sesi (VERIFICATION_REQUIRED). Silakan perbarui cookie dari browser.", baseMirror),
+			CheckedAt:    checkedAt,
+		}
+	}
+
+	var info idlixPlayInfo
+	if err := json.Unmarshal(rawInfo, &info); err != nil || strings.TrimSpace(info.GateToken) == "" {
+		return CookieTestResult{
+			OK:           false,
+			HealthStatus: CookieHealthError,
+			HTTPStatus:   infoResp.StatusCode,
+			ActiveMirror: baseMirror,
+			Message:      "Respons play-info tidak memuat token sesi yang valid.",
+			CheckedAt:    checkedAt,
+		}
+	}
+
+	r.recordCookieHealth(gen, CookieHealthValid, "")
+	msg := fmt.Sprintf("Cookie sesi valid dan diterima oleh mirror %s.", baseMirror)
+	if premCookies == "" {
+		msg = fmt.Sprintf("Sesi tamu diterima oleh mirror %s tanpa cookie tambahan.", baseMirror)
+	}
+	return CookieTestResult{
+		OK:           true,
+		HealthStatus: CookieHealthValid,
+		HTTPStatus:   infoResp.StatusCode,
+		ActiveMirror: baseMirror,
+		Message:      msg,
+		CheckedAt:    checkedAt,
 	}
 }
 
@@ -288,6 +654,7 @@ func (r *Resolver) ResolveIDLIXStream(ctx context.Context, slug string) (domain.
 
 	r.mu.RLock()
 	premCookies := r.premiumCookies
+	cookieGen := r.cookieGen
 	r.mu.RUnlock()
 	if premCookies != "" {
 		idlixURL, _ := url.Parse(baseMirror)
@@ -387,12 +754,19 @@ func (r *Resolver) ResolveIDLIXStream(ctx context.Context, slug string) (domain.
 		if infoResp.StatusCode >= 500 {
 			r.mirrors.ReportFailure(baseMirror)
 		}
-		return domain.PlaybackInfo{}, fmt.Errorf("play-info HTTP %d", infoResp.StatusCode)
+		classifiedErr, isAuthErr, summary := classifyUpstreamError("play-info", infoResp.StatusCode, infoResp.Body)
+		if isAuthErr {
+			r.recordCookieHealth(cookieGen, CookieHealthExpired, summary)
+		}
+		return domain.PlaybackInfo{}, classifiedErr
 	}
 
 	var info idlixPlayInfo
 	if err := json.NewDecoder(infoResp.Body).Decode(&info); err != nil {
 		return domain.PlaybackInfo{}, fmt.Errorf("decoding play-info: %w", err)
+	}
+	if strings.TrimSpace(info.GateToken) != "" {
+		r.recordCookieHealth(cookieGen, CookieHealthValid, "")
 	}
 
 	// Step 3: Wait for unlock countdown if needed
@@ -433,8 +807,11 @@ func (r *Resolver) ResolveIDLIXStream(ctx context.Context, slug string) (domain.
 	defer claimResp.Body.Close()
 
 	if claimResp.StatusCode != http.StatusOK {
-		claimErrBody, _ := io.ReadAll(claimResp.Body)
-		return domain.PlaybackInfo{}, fmt.Errorf("claim session HTTP %d: %s", claimResp.StatusCode, string(claimErrBody))
+		classifiedErr, isAuthErr, summary := classifyUpstreamError("claim session", claimResp.StatusCode, claimResp.Body)
+		if isAuthErr {
+			r.recordCookieHealth(cookieGen, CookieHealthExpired, summary)
+		}
+		return domain.PlaybackInfo{}, classifiedErr
 	}
 
 	var claim idlixClaimResponse
@@ -465,8 +842,11 @@ func (r *Resolver) ResolveIDLIXStream(ctx context.Context, slug string) (domain.
 	defer redeemResp.Body.Close()
 
 	if redeemResp.StatusCode != http.StatusOK {
-		redeemErrBody, _ := io.ReadAll(redeemResp.Body)
-		return domain.PlaybackInfo{}, fmt.Errorf("redeem session HTTP %d: %s", redeemResp.StatusCode, string(redeemErrBody))
+		classifiedErr, isAuthErr, summary := classifyUpstreamError("redeem session", redeemResp.StatusCode, redeemResp.Body)
+		if isAuthErr {
+			r.recordCookieHealth(cookieGen, CookieHealthExpired, summary)
+		}
+		return domain.PlaybackInfo{}, classifiedErr
 	}
 
 	var redeem idlixRedeemResponse
@@ -597,6 +977,7 @@ func (r *Resolver) ResolveIDLIXEpisodeStream(ctx context.Context, seriesSlug str
 
 	r.mu.RLock()
 	premCookies := r.premiumCookies
+	cookieGen := r.cookieGen
 	r.mu.RUnlock()
 	if premCookies != "" {
 		idlixURL, _ := url.Parse(baseMirror)
@@ -679,12 +1060,22 @@ func (r *Resolver) ResolveIDLIXEpisodeStream(ctx context.Context, seriesSlug str
 	defer infoResp.Body.Close()
 
 	if infoResp.StatusCode != http.StatusOK {
-		return domain.PlaybackInfo{}, fmt.Errorf("episode play-info HTTP %d", infoResp.StatusCode)
+		if infoResp.StatusCode >= 500 {
+			r.mirrors.ReportFailure(baseMirror)
+		}
+		classifiedErr, isAuthErr, summary := classifyUpstreamError("episode play-info", infoResp.StatusCode, infoResp.Body)
+		if isAuthErr {
+			r.recordCookieHealth(cookieGen, CookieHealthExpired, summary)
+		}
+		return domain.PlaybackInfo{}, classifiedErr
 	}
 
 	var info idlixPlayInfo
 	if err := json.NewDecoder(infoResp.Body).Decode(&info); err != nil {
 		return domain.PlaybackInfo{}, fmt.Errorf("decoding episode play-info: %w", err)
+	}
+	if strings.TrimSpace(info.GateToken) != "" {
+		r.recordCookieHealth(cookieGen, CookieHealthValid, "")
 	}
 
 	// Step 3: Wait for unlock countdown
@@ -725,8 +1116,11 @@ func (r *Resolver) ResolveIDLIXEpisodeStream(ctx context.Context, seriesSlug str
 	defer claimResp.Body.Close()
 
 	if claimResp.StatusCode != http.StatusOK {
-		b, _ := io.ReadAll(claimResp.Body)
-		return domain.PlaybackInfo{}, fmt.Errorf("claim session HTTP %d: %s", claimResp.StatusCode, string(b))
+		classifiedErr, isAuthErr, summary := classifyUpstreamError("claim session", claimResp.StatusCode, claimResp.Body)
+		if isAuthErr {
+			r.recordCookieHealth(cookieGen, CookieHealthExpired, summary)
+		}
+		return domain.PlaybackInfo{}, classifiedErr
 	}
 
 	var claim idlixClaimResponse
@@ -757,8 +1151,11 @@ func (r *Resolver) ResolveIDLIXEpisodeStream(ctx context.Context, seriesSlug str
 	defer redeemResp.Body.Close()
 
 	if redeemResp.StatusCode != http.StatusOK {
-		b, _ := io.ReadAll(redeemResp.Body)
-		return domain.PlaybackInfo{}, fmt.Errorf("redeem session HTTP %d: %s", redeemResp.StatusCode, string(b))
+		classifiedErr, isAuthErr, summary := classifyUpstreamError("redeem session", redeemResp.StatusCode, redeemResp.Body)
+		if isAuthErr {
+			r.recordCookieHealth(cookieGen, CookieHealthExpired, summary)
+		}
+		return domain.PlaybackInfo{}, classifiedErr
 	}
 
 	var redeem idlixRedeemResponse

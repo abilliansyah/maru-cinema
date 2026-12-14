@@ -1,6 +1,7 @@
 package idlix_test
 
 import (
+	"net/http/cookiejar"
 	"net/url"
 	"testing"
 
@@ -60,5 +61,28 @@ func TestParseCookieString(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestParseCookieString_WorksWithCookieJarOnIPPortAndHostPrefix(t *testing.T) {
+	ipURL, _ := url.Parse("http://127.0.0.1:54321")
+	jar, _ := cookiejar.New(nil)
+	jar.SetCookies(ipURL, idlix.ParseCookieString("cf_clearance=good; session=ok", ipURL))
+	if got := len(jar.Cookies(ipURL)); got != 2 {
+		t.Fatalf("cookiejar on IP:port stored %d cookies, want 2", got)
+	}
+
+	httpsURL, _ := url.Parse("https://z4.idlixku.com:8443")
+	jar2, _ := cookiejar.New(nil)
+	parsed := idlix.ParseCookieString("__Host-csrf=tok1; session=tok2", httpsURL)
+	if parsed[0].Domain != "" || !parsed[0].Secure {
+		t.Errorf("__Host- cookie should have empty Domain and Secure=true, got Domain=%q Secure=%v", parsed[0].Domain, parsed[0].Secure)
+	}
+	if parsed[1].Domain != "z4.idlixku.com" {
+		t.Errorf("regular cookie Domain = %q, want z4.idlixku.com", parsed[1].Domain)
+	}
+	jar2.SetCookies(httpsURL, parsed)
+	if got := len(jar2.Cookies(httpsURL)); got != 2 {
+		t.Fatalf("cookiejar on https domain:port stored %d cookies, want 2", got)
 	}
 }
