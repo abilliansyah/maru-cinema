@@ -305,7 +305,7 @@ func TestRouter_CommunityAndListsRoutes(t *testing.T) {
 		list: domain.UserList{ID: 1, UserID: 42, Title: "Favorites", IsPublic: true, PosterURLs: []string{}},
 	}
 
-	profileHandler := handler.NewProfileHandler(service.NewProfileService(profileRepo))
+	profileHandler := handler.NewProfileHandler(service.NewProfileService(profileRepo, filmRepo, nil))
 	logHandler := handler.NewLogHandler(service.NewLogService(mockRouterLogRepo{}, filmRepo, nil, profileRepo))
 	listHandler := handler.NewListHandler(service.NewListService(listRepo, filmRepo, nil, profileRepo))
 

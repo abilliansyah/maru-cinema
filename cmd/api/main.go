@@ -94,7 +94,7 @@ func run() error {
 	playbackSvc := service.NewPlaybackService(films, signer)
 	watchlistSvc := service.NewWatchlistService(watchlists, films, seriesRepo, clock)
 	historySvc := service.NewHistoryService(historyRepo)
-	profileSvc := service.NewProfileService(users)
+	profileSvc := service.NewProfileService(users, films, seriesRepo)
 	logSvc := service.NewLogService(logStore, films, seriesRepo, users)
 	listSvc := service.NewListService(listStore, films, seriesRepo, users)
 
