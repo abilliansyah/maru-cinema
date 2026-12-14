@@ -23,6 +23,12 @@ import {
 import Hls from 'hls.js';
 import { catalog, playback, history } from '@/lib/api';
 import { shouldRetryPlaybackError, formatPlaybackError } from '@/lib/playbackErrors';
+import {
+  classifyResolution,
+  pickHighestQualityLevelIndex,
+  getSortedQualityLevels,
+  formatLevelMenuLabel,
+} from '@/lib/hlsQuality';
 import { useAuth } from '@/hooks/useAuth';
 
 export default function WatchPage() {
@@ -74,7 +80,7 @@ export default function WatchPage() {
   // HLS Levels / Quality
   const [levels, setLevels] = useState([]);
   const [currentLevel, setCurrentLevel] = useState(-1); // -1 = Auto
-  const [activeHeight, setActiveHeight] = useState(null);
+  const [activeResolution, setActiveResolution] = useState(null); // { width, height } | null
 
   // Countdown timer for stream gate unlock
   useEffect(() => {
@@ -88,6 +94,7 @@ export default function WatchPage() {
   const handleRetry = useCallback(() => {
     setElapsedSeconds(0);
     setError(null);
+    setActiveResolution(null);
     setLoading(true);
     setRetryTick((n) => n + 1);
   }, []);
@@ -245,17 +252,18 @@ export default function WatchPage() {
           const foundLevels = data.levels || [];
           setLevels(foundLevels);
 
-          // Force highest HD / 1080p resolution by default
-          if (foundLevels.length > 0) {
-            const maxLevelIdx = foundLevels.length - 1;
+          // Select true highest resolution/bitrate level regardless of playlist order
+          const maxLevelIdx = pickHighestQualityLevelIndex(foundLevels);
+          if (maxLevelIdx >= 0) {
             hls.currentLevel = maxLevelIdx;
             hls.loadLevel = maxLevelIdx;
             setCurrentLevel(maxLevelIdx);
             const highestLvl = foundLevels[maxLevelIdx];
-            if (highestLvl && highestLvl.height) {
-              setActiveHeight(highestLvl.height);
-            } else {
-              setActiveHeight(1080);
+            if (highestLvl && (highestLvl.width > 0 || highestLvl.height > 0)) {
+              setActiveResolution({
+                width: highestLvl.width || 0,
+                height: highestLvl.height || 0,
+              });
             }
           }
 
@@ -264,10 +272,11 @@ export default function WatchPage() {
 
         hls.on(Hls.Events.LEVEL_SWITCHED, (event, data) => {
           const lvl = hls.levels[data.level];
-          if (lvl && lvl.height) {
-            setActiveHeight(lvl.height);
-          } else if (data.level === hls.levels.length - 1) {
-            setActiveHeight(1080);
+          if (lvl && (lvl.width > 0 || lvl.height > 0)) {
+            setActiveResolution({
+              width: lvl.width || 0,
+              height: lvl.height || 0,
+            });
           }
         });
 
@@ -427,8 +436,11 @@ export default function WatchPage() {
     if (videoRef.current) {
       setDuration(videoRef.current.duration || 0);
       tryRestoreProgress();
-      if (videoRef.current.videoHeight > 0) {
-        setActiveHeight(videoRef.current.videoHeight);
+      if (videoRef.current.videoWidth > 0 || videoRef.current.videoHeight > 0) {
+        setActiveResolution({
+          width: videoRef.current.videoWidth || 0,
+          height: videoRef.current.videoHeight || 0,
+        });
       }
       setTimeout(() => {
         applySubtitleMode(selectedSubtitle);
@@ -491,23 +503,15 @@ export default function WatchPage() {
   }, [playing, reportProgress]);
 
   const handleVideoResize = () => {
-    if (videoRef.current && videoRef.current.videoHeight > 0) {
-      setActiveHeight(videoRef.current.videoHeight);
+    if (
+      videoRef.current &&
+      (videoRef.current.videoWidth > 0 || videoRef.current.videoHeight > 0)
+    ) {
+      setActiveResolution({
+        width: videoRef.current.videoWidth || 0,
+        height: videoRef.current.videoHeight || 0,
+      });
     }
-  };
-
-  const getLevelLabel = (lvl, idx, totalLevels) => {
-    if (lvl.height && lvl.height >= 1080) return '1080p Full HD (Maksimal)';
-    if (lvl.height && lvl.height >= 720) return '720p HD';
-    if (lvl.height && lvl.height >= 480) return '480p SD';
-    if (lvl.height && lvl.height > 0) return `${lvl.height}p`;
-
-    if (idx === totalLevels - 1) return '1080p Full HD (Maksimal)';
-    if (idx === totalLevels - 2 && totalLevels > 2) return '720p HD';
-    if (idx === 0) return '360p (Hemat Kuota)';
-    if (lvl.bitrate && lvl.bitrate >= 1500000) return '1080p Full HD';
-    if (lvl.bitrate && lvl.bitrate >= 800000) return '720p HD';
-    return `${Math.round((lvl.bitrate || 500000) / 1000)} kbps`;
   };
 
   // Auto-hide controls
@@ -836,6 +840,10 @@ export default function WatchPage() {
 
   const playedPercent = duration > 0 ? (currentTime / duration) * 100 : 0;
   const bufferedPercent = duration > 0 ? (bufferedEnd / duration) * 100 : 0;
+  const activeQualityInfo = classifyResolution(
+    activeResolution?.width,
+    activeResolution?.height
+  );
 
   return (
     <div className="min-h-screen bg-black select-none overflow-hidden">
@@ -961,11 +969,11 @@ export default function WatchPage() {
                     <span>{film.runtime_min} Menit</span>
                   </>
                 )}
-                {activeHeight && (
+                {activeQualityInfo && (
                   <>
                     <span>•</span>
-                    <span className="px-2 py-0.5 rounded-md bg-rose-600 text-white font-bold text-xs tracking-wider shadow-sm shadow-rose-600/50">
-                      {activeHeight >= 1080 ? '1080p FHD' : activeHeight >= 720 ? '720p HD' : `${activeHeight}p`}
+                    <span className="px-2 py-0.5 rounded-md bg-[#e11d48] text-white font-bold text-xs tracking-wider">
+                      {activeQualityInfo.badgeLabel}
                     </span>
                   </>
                 )}
@@ -1203,8 +1211,14 @@ export default function WatchPage() {
                               <span>Kualitas Resolusi</span>
                               <span className="text-xs text-rose-400 font-semibold">
                                 {currentLevel === -1
-                                  ? `Otomatis (${activeHeight >= 1080 ? '1080p FHD' : activeHeight >= 720 ? '720p HD' : `${activeHeight || 1080}p`})`
-                                  : getLevelLabel(levels[currentLevel] || {}, currentLevel, levels.length)}
+                                  ? activeQualityInfo
+                                    ? `Otomatis (${activeQualityInfo.badgeLabel})`
+                                    : 'Otomatis'
+                                  : formatLevelMenuLabel(
+                                      levels[currentLevel] || {},
+                                      currentLevel,
+                                      levels
+                                    )}
                               </span>
                             </button>
                             {/* Subtitles Option */}
@@ -1284,17 +1298,15 @@ export default function WatchPage() {
                               Kembali
                             </button>
                             {/* Available HLS Levels (Highest quality first) */}
-                            {levels.map((lvl, idx) => {
-                              const revIdx = levels.length - 1 - idx;
-                              const currentLvl = levels[revIdx];
-                              const isSelected = currentLevel === revIdx;
+                            {getSortedQualityLevels(levels).map(({ index: lvlIdx, level: lvl }) => {
+                              const isSelected = currentLevel === lvlIdx;
                               return (
                                 <button
-                                  key={revIdx}
-                                  onClick={() => handleQualityChange(revIdx)}
+                                  key={lvlIdx}
+                                  onClick={() => handleQualityChange(lvlIdx)}
                                   className="flex items-center justify-between px-3 py-2 rounded-xl hover:bg-slate-800/80 text-left transition-colors"
                                 >
-                                  <span>{getLevelLabel(currentLvl, revIdx, levels.length)}</span>
+                                  <span>{formatLevelMenuLabel(lvl, lvlIdx, levels)}</span>
                                   {isSelected && <Check weight="bold" className="w-4 h-4 text-rose-500" />}
                                 </button>
                               );

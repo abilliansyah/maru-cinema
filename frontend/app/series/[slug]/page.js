@@ -8,6 +8,7 @@ import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import { history, logs, series, watchlist } from '@/lib/api';
 import { formatPlaybackError } from '@/lib/playbackErrors';
+import { classifyResolution, pickHighestQualityLevelIndex } from '@/lib/hlsQuality';
 import { genreNameToSlug } from '@/lib/catalogFilters';
 import { hasValidTrailer } from '@/lib/youtube';
 import { shareOrCopyLink } from '@/lib/shareLink';
@@ -168,7 +169,7 @@ function SeriesDetailContent() {
   const [settingsTab, setSettingsTab] = useState('main');
   const [levels, setLevels] = useState([]);
   const [currentLevel, setCurrentLevel] = useState(-1);
-  const [activeHeight, setActiveHeight] = useState(null);
+  const [activeResolution, setActiveResolution] = useState(null);
   const [skipFeedback, setSkipFeedback] = useState(null);
 
   const episodeProgressMap = buildEpisodeProgressMap(seriesProgress?.episodes);
@@ -587,6 +588,7 @@ function SeriesDetailContent() {
         stillPath: epData?.still_path || '',
       });
       setStreamURL(null);
+      setActiveResolution(null);
       setPlayerLoading(true);
       setPlayerError(null);
 
@@ -755,15 +757,17 @@ function SeriesDetailContent() {
       hls.on(Hls.Events.MANIFEST_PARSED, (event, data) => {
         const foundLevels = data.levels || [];
         setLevels(foundLevels);
-        if (foundLevels.length > 0) {
-          const maxLevel = foundLevels.length - 1;
+        const maxLevel = pickHighestQualityLevelIndex(foundLevels);
+        if (maxLevel >= 0) {
           hls.currentLevel = maxLevel;
           hls.loadLevel = maxLevel;
           setCurrentLevel(maxLevel);
-          if (foundLevels[maxLevel]?.height) {
-            setActiveHeight(foundLevels[maxLevel].height);
-          } else {
-            setActiveHeight(1080);
+          const highestLvl = foundLevels[maxLevel];
+          if (highestLvl && (highestLvl.width > 0 || highestLvl.height > 0)) {
+            setActiveResolution({
+              width: highestLvl.width || 0,
+              height: highestLvl.height || 0,
+            });
           }
         }
         video.play().catch(() => {});
@@ -771,8 +775,12 @@ function SeriesDetailContent() {
 
       hls.on(Hls.Events.LEVEL_SWITCHED, (event, data) => {
         setCurrentLevel(data.level);
-        if (hls.levels[data.level]) {
-          setActiveHeight(hls.levels[data.level].height);
+        const lvl = hls.levels[data.level];
+        if (lvl && (lvl.width > 0 || lvl.height > 0)) {
+          setActiveResolution({
+            width: lvl.width || 0,
+            height: lvl.height || 0,
+          });
         }
       });
 
@@ -866,8 +874,11 @@ function SeriesDetailContent() {
       pendingResumeRef.current = 0;
     }
 
-    if (videoRef.current.videoHeight) {
-      setActiveHeight(videoRef.current.videoHeight);
+    if (videoRef.current.videoWidth || videoRef.current.videoHeight) {
+      setActiveResolution({
+        width: videoRef.current.videoWidth || 0,
+        height: videoRef.current.videoHeight || 0,
+      });
     }
     setTimeout(() => {
       applySubtitleMode(selectedSubtitle);
@@ -1333,11 +1344,18 @@ function SeriesDetailContent() {
                   </h2>
                 </div>
                 <div className="flex items-center gap-3">
-                  {activeHeight && (
-                    <span className="px-2 py-0.5 rounded bg-emerald-950/80 border border-emerald-600/50 text-emerald-400 text-xs font-bold">
-                      {activeHeight >= 1080 ? '1080p FHD' : activeHeight >= 720 ? '720p HD' : `${activeHeight}p`}
-                    </span>
-                  )}
+                  {(() => {
+                    const activeQualityInfo = classifyResolution(
+                      activeResolution?.width,
+                      activeResolution?.height
+                    );
+                    if (!activeQualityInfo) return null;
+                    return (
+                      <span className="px-2 py-0.5 rounded bg-emerald-950/80 border border-emerald-600/50 text-emerald-400 text-xs font-bold">
+                        {activeQualityInfo.badgeLabel}
+                      </span>
+                    );
+                  })()}
                   <button
                     type="button"
                     aria-label="Tutup pemutar video"
@@ -1371,6 +1389,17 @@ function SeriesDetailContent() {
                   onClick={togglePlay}
                   onTimeUpdate={handleTimeUpdate}
                   onLoadedMetadata={handleLoadedMetadata}
+                  onResize={() => {
+                    if (
+                      videoRef.current &&
+                      (videoRef.current.videoWidth > 0 || videoRef.current.videoHeight > 0)
+                    ) {
+                      setActiveResolution({
+                        width: videoRef.current.videoWidth || 0,
+                        height: videoRef.current.videoHeight || 0,
+                      });
+                    }
+                  }}
                   onDurationChange={() => {
                     if (videoRef.current && Number.isFinite(videoRef.current.duration)) {
                       durationRef.current = videoRef.current.duration;
