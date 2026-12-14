@@ -17,9 +17,12 @@ import {
   Gear,
   Check,
   PictureInPicture,
+  WarningCircle,
+  Key,
 } from '@phosphor-icons/react';
 import Hls from 'hls.js';
 import { catalog, playback, history } from '@/lib/api';
+import { shouldRetryPlaybackError, formatPlaybackError } from '@/lib/playbackErrors';
 import { useAuth } from '@/hooks/useAuth';
 
 export default function WatchPage() {
@@ -44,6 +47,7 @@ export default function WatchPage() {
   const [buffering, setBuffering] = useState(false);
   const [error, setError] = useState(null);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [retryTick, setRetryTick] = useState(0);
 
   // Playback States
   const [playing, setPlaying] = useState(false);
@@ -81,6 +85,13 @@ export default function WatchPage() {
     return () => clearInterval(interval);
   }, [loading]);
 
+  const handleRetry = useCallback(() => {
+    setElapsedSeconds(0);
+    setError(null);
+    setLoading(true);
+    setRetryTick((n) => n + 1);
+  }, []);
+
   // Fetch Film and Stream URL
   useEffect(() => {
     if (!isAuthenticated) {
@@ -93,6 +104,7 @@ export default function WatchPage() {
     async function fetchData() {
       try {
         setLoading(true);
+        setElapsedSeconds(0);
         setError(null);
 
         const filmData = await catalog.getBySlug(params.slug);
@@ -100,29 +112,25 @@ export default function WatchPage() {
         setFilm(filmData);
 
         if (filmData.licensed === false) {
-          setError('Film ini tidak tersedia untuk ditonton');
+          setError({
+            title: 'Film Tidak Tersedia',
+            message: 'Film ini tidak tersedia untuk ditonton saat ini.',
+            isSessionExpired: false,
+            canRetry: false,
+          });
           return;
         }
 
-        // Retry logic for upstream resolution (502 = IDLIX sedang resolve)
+        // Retry only transient 502 upstream errors; fail fast on expired IDLIX session
         let streamData = null;
-        let lastErr = null;
         for (let attempt = 1; attempt <= 3; attempt++) {
           try {
             streamData = await playback.getStreamURL(params.slug);
             break;
           } catch (err) {
-            lastErr = err;
-            const isVerificationRequired = err?.message?.includes('VERIFICATION_REQUIRED');
-            if (err.status === 502 && !isVerificationRequired && attempt < 3) {
-              // Upstream sedang sibuk, tunggu dan coba lagi
-              await new Promise(r => setTimeout(r, 3000 * attempt));
+            if (shouldRetryPlaybackError(err, attempt, 3)) {
+              await new Promise((r) => setTimeout(r, 2500 * attempt));
               continue;
-            }
-            if (isVerificationRequired) {
-              throw new Error(
-                'Sumber video memerlukan verifikasi sesi IDLIX (VERIFICATION_REQUIRED). Silakan perbarui cookie sesi di halaman /admin.'
-              );
             }
             throw err;
           }
@@ -130,7 +138,12 @@ export default function WatchPage() {
         if (!active) return;
 
         if (!streamData || !streamData.url) {
-          setError('Film ini belum tersedia untuk ditonton. Coba film lain.');
+          setError({
+            title: 'Stream Belum Tersedia',
+            message: 'Film ini belum tersedia untuk ditonton. Silakan coba film lain.',
+            isSessionExpired: false,
+            canRetry: false,
+          });
           return;
         }
 
@@ -158,13 +171,7 @@ export default function WatchPage() {
         setStreamURL(activeStreamURL);
       } catch (err) {
         if (active) {
-          if (err.status === 502) {
-            setError('Server streaming sedang sibuk. Silakan coba lagi dalam beberapa detik.');
-          } else if (err.status === 403) {
-            setError('Film ini tidak tersedia untuk ditonton.');
-          } else {
-            setError(err.message || 'Gagal memuat stream video');
-          }
+          setError(formatPlaybackError(err, 'film'));
         }
       } finally {
         if (active) setLoading(false);
@@ -176,7 +183,7 @@ export default function WatchPage() {
     return () => {
       active = false;
     };
-  }, [params.slug, isAuthenticated, router]);
+  }, [params.slug, isAuthenticated, router, retryTick]);
 
   // Stream format check
   const isHls =
@@ -756,21 +763,72 @@ export default function WatchPage() {
 
   // Error Screen
   if (error || !film || !streamURL) {
+    const errorInfo =
+      typeof error === 'string'
+        ? {
+            title: 'Tidak Dapat Memutar Video',
+            message: error,
+            isSessionExpired: false,
+            canRetry: true,
+          }
+        : error || {
+            title: 'Tidak Dapat Memutar Video',
+            message: 'Video tidak tersedia saat ini.',
+            isSessionExpired: false,
+            canRetry: true,
+          };
+
     return (
-      <div className="min-h-screen bg-black flex items-center justify-center p-4">
-        <div className="text-center max-w-md">
-          <div className="w-16 h-16 rounded-full bg-rose-950/80 border border-rose-800/80 flex items-center justify-center mx-auto mb-4 text-rose-500">
-            <Pause weight="fill" className="w-8 h-8" />
-          </div>
-          <h2 className="text-2xl font-bold text-white mb-2">Tidak dapat memutar video</h2>
-          <p className="text-slate-400 mb-6 text-sm">{error || 'Video tidak tersedia saat ini'}</p>
-          <Link
-            href={`/film/${params.slug}`}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-md bg-[#e11d48] hover:bg-[#be123c] text-white font-semibold text-sm transition-colors"
+      <div className="min-h-screen bg-[#0b0c0f] flex items-center justify-center p-4">
+        <div className="w-full max-w-md bg-[#14181c] border border-white/[0.08] rounded-lg p-6 sm:p-8 text-center">
+          <div
+            className={`w-14 h-14 rounded-full flex items-center justify-center mx-auto mb-4 border ${
+              errorInfo.isSessionExpired
+                ? 'bg-amber-950/60 border-amber-700/50 text-amber-400'
+                : 'bg-rose-950/60 border-rose-800/50 text-rose-400'
+            }`}
           >
-            <ArrowLeft weight="bold" className="w-5 h-5" />
-            Kembali ke Detail Film
-          </Link>
+            {errorInfo.isSessionExpired ? (
+              <Key weight="duotone" className="w-7 h-7" />
+            ) : (
+              <WarningCircle weight="duotone" className="w-7 h-7" />
+            )}
+          </div>
+          <h2 className="text-xl font-bold text-white mb-2">{errorInfo.title}</h2>
+          <p className="text-zinc-400 mb-6 text-sm leading-relaxed">{errorInfo.message}</p>
+
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5">
+            {errorInfo.canRetry !== false && (
+              <button
+                type="button"
+                onClick={handleRetry}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-md bg-[#e11d48] hover:bg-[#be123c] text-white font-semibold text-sm transition-colors"
+              >
+                <ArrowClockwise weight="bold" className="w-4 h-4" />
+                Coba Lagi
+              </button>
+            )}
+
+            {errorInfo.isSessionExpired && (
+              <Link
+                href="/admin"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-md bg-zinc-800 hover:bg-zinc-700 border border-white/[0.08] text-white font-semibold text-sm transition-colors"
+              >
+                <Key weight="bold" className="w-4 h-4" />
+                Buka Panel Admin
+              </Link>
+            )}
+          </div>
+
+          <div className="mt-5 pt-4 border-t border-white/[0.08]">
+            <Link
+              href={`/film/${params.slug}`}
+              className="inline-flex items-center gap-1.5 text-zinc-400 hover:text-white text-xs font-medium transition-colors"
+            >
+              <ArrowLeft weight="bold" className="w-3.5 h-3.5" />
+              Kembali ke Detail Film
+            </Link>
+          </div>
         </div>
       </div>
     );

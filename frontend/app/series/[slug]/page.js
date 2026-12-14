@@ -7,6 +7,7 @@ import Link from 'next/link';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import { history, logs, series, watchlist } from '@/lib/api';
+import { formatPlaybackError } from '@/lib/playbackErrors';
 import { genreNameToSlug } from '@/lib/catalogFilters';
 import { hasValidTrailer } from '@/lib/youtube';
 import { shareOrCopyLink } from '@/lib/shareLink';
@@ -50,6 +51,8 @@ import {
   PictureInPicture,
   BookmarkSimple,
   ShareNetwork,
+  WarningCircle,
+  Key,
 } from '@phosphor-icons/react';
 
 function SeriesDetailFallback() {
@@ -144,7 +147,7 @@ function SeriesDetailContent() {
   const [activeSubtitleText, setActiveSubtitleText] = useState('');
   const [showSubtitleMenu, setShowSubtitleMenu] = useState(false);
   const [playerLoading, setPlayerLoading] = useState(false);
-  const [playerError, setPlayerError] = useState('');
+  const [playerError, setPlayerError] = useState(null);
 
   // Video Player Controls
   const videoRef = useRef(null);
@@ -585,7 +588,7 @@ function SeriesDetailContent() {
       });
       setStreamURL(null);
       setPlayerLoading(true);
-      setPlayerError('');
+      setPlayerError(null);
 
       // Scroll to player container
       if (playerContainerRef.current) {
@@ -609,10 +612,15 @@ function SeriesDetailContent() {
             setSelectedSubtitle('off');
           }
         } else {
-          setPlayerError('Stream URL untuk episode ini belum tersedia.');
+          setPlayerError({
+            title: 'Episode Belum Tersedia',
+            message: 'Stream URL untuk episode ini belum tersedia.',
+            isSessionExpired: false,
+            canRetry: true,
+          });
         }
       } catch (err) {
-        setPlayerError(err.message || 'Gagal menyiapkan stream episode.');
+        setPlayerError(formatPlaybackError(err, 'series'));
       } finally {
         setPlayerLoading(false);
       }
@@ -1402,17 +1410,71 @@ function SeriesDetailContent() {
                 )}
 
                 {/* Error Overlay */}
-                {!playerLoading && playerError && (
-                  <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/90 z-10 p-8">
-                    <p className="text-rose-400 text-sm font-semibold mb-3">{playerError}</p>
-                    <button
-                      onClick={() => handlePlayEpisode(activeEpisode.seasonNumber, activeEpisode.episodeNumber)}
-                      className="px-4 py-2 rounded-md bg-[#e11d48] hover:bg-[#be123c] text-white text-xs font-semibold transition-colors"
-                    >
-                      Coba Muat Ulang
-                    </button>
-                  </div>
-                )}
+                {!playerLoading && playerError && (() => {
+                  const errInfo =
+                    typeof playerError === 'string'
+                      ? {
+                          title: 'Tidak Dapat Memutar Episode',
+                          message: playerError,
+                          isSessionExpired: false,
+                          canRetry: true,
+                        }
+                      : playerError;
+
+                  return (
+                    <div className="absolute inset-0 flex items-center justify-center bg-[#0b0c0f]/95 z-10 p-4 sm:p-8">
+                      <div className="w-full max-w-md bg-[#14181c] border border-white/[0.08] rounded-lg p-5 sm:p-6 text-center">
+                        <div
+                          className={`w-11 h-11 rounded-full flex items-center justify-center mx-auto mb-3 border ${
+                            errInfo.isSessionExpired
+                              ? 'bg-amber-950/60 border-amber-700/50 text-amber-400'
+                              : 'bg-rose-950/60 border-rose-800/50 text-rose-400'
+                          }`}
+                        >
+                          {errInfo.isSessionExpired ? (
+                            <Key weight="duotone" className="w-5 h-5" />
+                          ) : (
+                            <WarningCircle weight="duotone" className="w-5 h-5" />
+                          )}
+                        </div>
+                        <h3 className="text-white text-base font-bold mb-1.5">{errInfo.title}</h3>
+                        <p className="text-zinc-400 text-xs sm:text-sm leading-relaxed mb-4">
+                          {errInfo.message}
+                        </p>
+                        <div className="flex flex-wrap items-center justify-center gap-2.5">
+                          {errInfo.canRetry !== false && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handlePlayEpisode(
+                                  activeEpisode.seasonNumber,
+                                  activeEpisode.episodeNumber,
+                                  {
+                                    name: activeEpisode.name,
+                                    still_path: activeEpisode.stillPath,
+                                  }
+                                )
+                              }
+                              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-[#e11d48] hover:bg-[#be123c] text-white text-xs font-semibold transition-colors"
+                            >
+                              <ArrowClockwise weight="bold" className="w-3.5 h-3.5" />
+                              Coba Muat Ulang
+                            </button>
+                          )}
+                          {errInfo.isSessionExpired && (
+                            <Link
+                              href="/admin"
+                              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-zinc-800 hover:bg-zinc-700 border border-white/[0.08] text-white text-xs font-semibold transition-colors"
+                            >
+                              <Key weight="bold" className="w-3.5 h-3.5" />
+                              Buka Panel Admin
+                            </Link>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {!playerLoading && !playerError && (
                   <>
