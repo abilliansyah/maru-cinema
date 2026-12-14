@@ -595,6 +595,23 @@ export const profile = {
     });
     return fetchAPI(`/users/${encodeURIComponent(username)}/lists${qs}`);
   },
+
+  async updateFavorites(items) {
+    return fetchAPI('/profile/me/favorites', {
+      method: 'PUT',
+      body: JSON.stringify({ items }),
+    });
+  },
+
+  async getDiary(username, { year } = {}) {
+    const qs = buildQuery({ year });
+    return fetchAPI(`/users/${encodeURIComponent(username)}/diary${qs}`);
+  },
+
+  async getStats(username, { year } = {}) {
+    const qs = buildQuery({ year });
+    return fetchAPI(`/users/${encodeURIComponent(username)}/stats${qs}`);
+  },
 };
 
 /**

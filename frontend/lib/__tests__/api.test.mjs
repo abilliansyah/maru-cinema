@@ -1,6 +1,6 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { APIError, auth, account, catalog, series, watchlist, history, mergeSearchResults } from '../api.js';
+import { APIError, auth, account, catalog, series, watchlist, history, profile, mergeSearchResults } from '../api.js';
 
 describe('APIError', () => {
   it('creates an APIError instance with status and data', () => {
@@ -682,5 +682,81 @@ describe('history API', () => {
     assert.equal(calledUrl, '/api/history/series/dark-2017');
     assert.equal(res.episodes.length, 1);
     assert.equal(res.episodes[0].episode_number, 2);
+  });
+});
+
+describe('profile API (favorites, diary, stats)', () => {
+  let originalFetch;
+
+  beforeEach(() => {
+    originalFetch = global.fetch;
+  });
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+  });
+
+  it('profile.updateFavorites sends PUT /api/profile/me/favorites with { items }', async () => {
+    let calledUrl;
+    let calledOptions;
+    const items = [
+      { media_type: 'film', media_slug: 'dune-2021', position: 1 },
+      { media_type: 'series', media_slug: 'dark-2017', position: 2 },
+    ];
+    global.fetch = async (url, options) => {
+      calledUrl = url;
+      calledOptions = options;
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: (n) => (n.toLowerCase() === 'content-type' ? 'application/json' : null) },
+        json: async () => ({ favorites: items }),
+      };
+    };
+
+    const res = await profile.updateFavorites(items);
+    assert.equal(calledUrl, '/api/profile/me/favorites');
+    assert.equal(calledOptions.method, 'PUT');
+    assert.equal(calledOptions.credentials, 'include');
+    assert.deepEqual(JSON.parse(calledOptions.body), { items });
+    assert.deepEqual(res, { favorites: items });
+  });
+
+  it('profile.getDiary sends GET /api/users/{username}/diary with optional year query', async () => {
+    const calls = [];
+    global.fetch = async (url) => {
+      calls.push(url);
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: (n) => (n.toLowerCase() === 'content-type' ? 'application/json' : null) },
+        json: async () => ({ entries: [] }),
+      };
+    };
+
+    await profile.getDiary('andi pratama');
+    await profile.getDiary('andi pratama', { year: 2026 });
+
+    assert.equal(calls[0], '/api/users/andi%20pratama/diary');
+    assert.equal(calls[1], '/api/users/andi%20pratama/diary?year=2026');
+  });
+
+  it('profile.getStats sends GET /api/users/{username}/stats with optional year query', async () => {
+    const calls = [];
+    global.fetch = async (url) => {
+      calls.push(url);
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: (n) => (n.toLowerCase() === 'content-type' ? 'application/json' : null) },
+        json: async () => ({ total_watched: 10 }),
+      };
+    };
+
+    await profile.getStats('andi pratama');
+    await profile.getStats('andi pratama', { year: 2025 });
+
+    assert.equal(calls[0], '/api/users/andi%20pratama/stats');
+    assert.equal(calls[1], '/api/users/andi%20pratama/stats?year=2025');
   });
 });
