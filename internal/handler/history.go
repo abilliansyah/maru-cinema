@@ -28,6 +28,8 @@ func NewHistoryHandler(history *service.HistoryService) *HistoryHandler {
 func (h *HistoryHandler) Routes(r chi.Router) {
 	r.Get("/history", h.list)
 	r.Post("/history", h.record)
+	r.Delete("/history/{mediaType}/{slug}", h.delete)
+	r.Get("/history/series/{slug}", h.seriesProgress)
 }
 
 type recordHistoryRequest struct {
@@ -37,9 +39,12 @@ type recordHistoryRequest struct {
 	PosterURL       string `json:"poster_url"`
 	ProgressSeconds int    `json:"progress_seconds"`
 	DurationSeconds int    `json:"duration_seconds"`
+	SeasonNumber    int    `json:"season_number"`
+	EpisodeNumber   int    `json:"episode_number"`
 }
 
 func (h *HistoryHandler) list(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	userID, ok := middleware.UserID(r.Context())
 	if !ok {
 		writeError(w, http.StatusUnauthorized, "authentication required")
@@ -60,6 +65,7 @@ func (h *HistoryHandler) list(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *HistoryHandler) record(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	userID, ok := middleware.UserID(r.Context())
 	if !ok {
 		writeError(w, http.StatusUnauthorized, "authentication required")
@@ -79,6 +85,8 @@ func (h *HistoryHandler) record(w http.ResponseWriter, r *http.Request) {
 		PosterURL:       req.PosterURL,
 		ProgressSeconds: req.ProgressSeconds,
 		DurationSeconds: req.DurationSeconds,
+		SeasonNumber:    req.SeasonNumber,
+		EpisodeNumber:   req.EpisodeNumber,
 	})
 	if err != nil {
 		if errors.Is(err, service.ErrInvalidHistoryInput) {
@@ -90,4 +98,46 @@ func (h *HistoryHandler) record(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+func (h *HistoryHandler) delete(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	userID, ok := middleware.UserID(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	mediaType := chi.URLParam(r, "mediaType")
+	slug := chi.URLParam(r, "slug")
+	if err := h.history.DeleteHistory(r.Context(), userID, mediaType, slug); err != nil {
+		if errors.Is(err, service.ErrInvalidHistoryInput) {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		slog.Error("failed to delete watch history", "error", err)
+		writeError(w, http.StatusInternalServerError, "could not delete watch history")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *HistoryHandler) seriesProgress(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	userID, ok := middleware.UserID(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	slug := chi.URLParam(r, "slug")
+	progress, err := h.history.GetSeriesProgress(r.Context(), userID, slug)
+	if err != nil {
+		if errors.Is(err, service.ErrInvalidHistoryInput) {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		slog.Error("failed to load series watch progress", "error", err)
+		writeError(w, http.StatusInternalServerError, "could not load series watch progress")
+		return
+	}
+	writeJSON(w, http.StatusOK, progress)
 }
