@@ -251,11 +251,87 @@ type ProfileStats struct {
 	RatingHistogram []RatingBucket `json:"rating_histogram"`
 }
 
+// FavoriteInput is the client payload for setting a user's Top 4 favorite slots.
+type FavoriteInput struct {
+	MediaType string `json:"media_type"`
+	MediaSlug string `json:"media_slug"`
+}
+
+// FavoriteItem represents one slot (1..4) in a user's Top 4 favorites showcase.
+type FavoriteItem struct {
+	Position    int    `json:"position"`
+	MediaType   string `json:"media_type"`
+	MediaSlug   string `json:"media_slug"`
+	Title       string `json:"title"`
+	PosterURL   string `json:"poster_url"`
+	ReleaseYear int    `json:"release_year"`
+}
+
 // UserProfile is the public representation of a user profile (never exposes email).
 type UserProfile struct {
-	Username    string       `json:"username"`
-	DisplayName string       `json:"display_name"`
-	Bio         string       `json:"bio"`
-	CreatedAt   time.Time    `json:"created_at"`
-	Stats       ProfileStats `json:"stats"`
+	Username    string         `json:"username"`
+	DisplayName string         `json:"display_name"`
+	Bio         string         `json:"bio"`
+	CreatedAt   time.Time      `json:"created_at"`
+	Stats       ProfileStats   `json:"stats"`
+	Favorites   []FavoriteItem `json:"favorites"`
+}
+
+// DiaryEntry represents a single chronological watch log entry in a user's diary.
+type DiaryEntry struct {
+	ID              int64    `json:"id"`
+	MediaType       string   `json:"media_type"`
+	MediaSlug       string   `json:"media_slug"`
+	Title           string   `json:"title"`
+	PosterURL       string   `json:"poster_url"`
+	ReleaseYear     int      `json:"release_year"`
+	WatchedDate     string   `json:"watched_date"`
+	Rating          *float64 `json:"rating"`
+	Liked           bool     `json:"liked"`
+	HasReview       bool     `json:"has_review"`
+	ContainsSpoiler bool     `json:"contains_spoiler"`
+	ReviewText      string   `json:"review_text"`
+}
+
+// DiaryResponse holds a user's diary entries and available filter years.
+type DiaryResponse struct {
+	Year           int          `json:"year"`
+	AvailableYears []int        `json:"available_years"`
+	Entries        []DiaryEntry `json:"entries"`
+}
+
+// GenreStat holds watch count and average rating for one genre.
+type GenreStat struct {
+	Slug          string  `json:"slug"`
+	Name          string  `json:"name"`
+	Count         int     `json:"count"`
+	AverageRating float64 `json:"average_rating"`
+}
+
+// DecadeStat holds watch count for a release decade bucket.
+type DecadeStat struct {
+	Decade int    `json:"decade"`
+	Label  string `json:"label"`
+	Count  int    `json:"count"`
+}
+
+// MonthlyStat holds watch count for a calendar month (1..12).
+type MonthlyStat struct {
+	Month int `json:"month"`
+	Count int `json:"count"`
+}
+
+// DetailedProfileStats holds deep watch statistics for a user's profile.
+type DetailedProfileStats struct {
+	Year             int           `json:"year"`
+	ActivityYear     int           `json:"activity_year"`
+	AvailableYears   []int         `json:"available_years"`
+	TotalWatched     int           `json:"total_watched"`
+	FilmCount        int           `json:"film_count"`
+	SeriesCount      int           `json:"series_count"`
+	TotalFilmMinutes int           `json:"total_film_minutes"`
+	AverageRating    float64       `json:"average_rating"`
+	TopGenres        []GenreStat   `json:"top_genres"`
+	Decades          []DecadeStat  `json:"decades"`
+	MonthlyActivity  []MonthlyStat `json:"monthly_activity"`
 }

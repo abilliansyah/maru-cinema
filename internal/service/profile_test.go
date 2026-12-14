@@ -68,6 +68,33 @@ func (m *mockProfileRepo) ProfileStats(_ context.Context, userID int64) (domain.
 	return m.statsByID[userID], nil
 }
 
+func (m *mockProfileRepo) ListFavorites(_ context.Context, _ int64) ([]domain.FavoriteItem, error) {
+	return []domain.FavoriteItem{}, nil
+}
+
+func (m *mockProfileRepo) ReplaceFavorites(_ context.Context, _ int64, _ []domain.FavoriteItem) error {
+	return nil
+}
+
+func (m *mockProfileRepo) Diary(_ context.Context, _ int64, year int) (domain.DiaryResponse, error) {
+	return domain.DiaryResponse{
+		Year:           year,
+		AvailableYears: []int{},
+		Entries:        []domain.DiaryEntry{},
+	}, nil
+}
+
+func (m *mockProfileRepo) DetailedStats(_ context.Context, _ int64, year int, currentYear int) (domain.DetailedProfileStats, error) {
+	return domain.DetailedProfileStats{
+		Year:            year,
+		ActivityYear:    currentYear,
+		AvailableYears:  []int{},
+		TopGenres:       []domain.GenreStat{},
+		Decades:         []domain.DecadeStat{},
+		MonthlyActivity: []domain.MonthlyStat{},
+	}, nil
+}
+
 func TestProfileService_Me(t *testing.T) {
 	repo := newMockProfileRepo()
 	now := time.Date(2026, 5, 1, 10, 0, 0, 0, time.UTC)

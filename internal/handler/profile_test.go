@@ -74,6 +74,33 @@ func (s *stubProfileRepo) ProfileStats(_ context.Context, userID int64) (domain.
 	return s.statsByID[userID], nil
 }
 
+func (s *stubProfileRepo) ListFavorites(_ context.Context, _ int64) ([]domain.FavoriteItem, error) {
+	return []domain.FavoriteItem{}, nil
+}
+
+func (s *stubProfileRepo) ReplaceFavorites(_ context.Context, _ int64, _ []domain.FavoriteItem) error {
+	return nil
+}
+
+func (s *stubProfileRepo) Diary(_ context.Context, _ int64, year int) (domain.DiaryResponse, error) {
+	return domain.DiaryResponse{
+		Year:           year,
+		AvailableYears: []int{},
+		Entries:        []domain.DiaryEntry{},
+	}, nil
+}
+
+func (s *stubProfileRepo) DetailedStats(_ context.Context, _ int64, year int, currentYear int) (domain.DetailedProfileStats, error) {
+	return domain.DetailedProfileStats{
+		Year:            year,
+		ActivityYear:    currentYear,
+		AvailableYears:  []int{},
+		TopGenres:       []domain.GenreStat{},
+		Decades:         []domain.DecadeStat{},
+		MonthlyActivity: []domain.MonthlyStat{},
+	}, nil
+}
+
 func TestProfileHandler(t *testing.T) {
 	repo := newStubProfileRepo()
 	now := time.Date(2026, 7, 1, 9, 0, 0, 0, time.UTC)

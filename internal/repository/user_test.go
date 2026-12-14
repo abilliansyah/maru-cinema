@@ -406,3 +406,287 @@ func TestUserStore_AccountMethods(t *testing.T) {
 		t.Errorf("unmet expectations: %v", err)
 	}
 }
+
+func TestUserStore_ListFavorites(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("failed to create sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	store := repository.NewUserStore(db)
+	ctx := context.Background()
+
+	t.Run("returns ordered favorites", func(t *testing.T) {
+		rows := sqlmock.NewRows([]string{"position", "media_type", "media_slug", "title", "poster_url", "release_year"}).
+			AddRow(1, "film", "inception-2010", "Inception", "https://img/inc.jpg", 2010).
+			AddRow(2, "series", "dark-2017", "Dark", "https://img/dark.jpg", 2017)
+
+		mock.ExpectQuery(`SELECT position, media_type, media_slug, title, COALESCE\(poster_url, ''\), release_year FROM user_favorites WHERE user_id = \? ORDER BY position ASC`).
+			WithArgs(int64(7)).
+			WillReturnRows(rows)
+
+		items, err := store.ListFavorites(ctx, 7)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(items) != 2 {
+			t.Fatalf("len(items) = %d, want 2", len(items))
+		}
+		if items[0].Position != 1 || items[0].MediaType != "film" || items[0].MediaSlug != "inception-2010" || items[0].ReleaseYear != 2010 {
+			t.Errorf("items[0] = %+v", items[0])
+		}
+		if items[1].Position != 2 || items[1].MediaType != "series" || items[1].MediaSlug != "dark-2017" {
+			t.Errorf("items[1] = %+v", items[1])
+		}
+	})
+
+	t.Run("empty favorites returns non-nil empty slice", func(t *testing.T) {
+		rows := sqlmock.NewRows([]string{"position", "media_type", "media_slug", "title", "poster_url", "release_year"})
+		mock.ExpectQuery(`SELECT position, media_type, media_slug, title, COALESCE\(poster_url, ''\), release_year FROM user_favorites WHERE user_id = \? ORDER BY position ASC`).
+			WithArgs(int64(8)).
+			WillReturnRows(rows)
+
+		items, err := store.ListFavorites(ctx, 8)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if items == nil || len(items) != 0 {
+			t.Errorf("expected non-nil empty slice, got %#v", items)
+		}
+	})
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Errorf("unmet expectations: %v", err)
+	}
+}
+
+func TestUserStore_ReplaceFavorites(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("failed to create sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	store := repository.NewUserStore(db)
+	ctx := context.Background()
+
+	t.Run("replaces favorites in transaction", func(t *testing.T) {
+		items := []domain.FavoriteItem{
+			{Position: 1, MediaType: "film", MediaSlug: "dune-2021", Title: "Dune", PosterURL: "https://img/dune.jpg", ReleaseYear: 2021},
+			{Position: 2, MediaType: "series", MediaSlug: "severance-2022", Title: "Severance", PosterURL: "https://img/sev.jpg", ReleaseYear: 2022},
+		}
+
+		mock.ExpectBegin()
+		mock.ExpectExec(`DELETE FROM user_favorites WHERE user_id = \?`).
+			WithArgs(int64(7)).
+			WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectExec(`INSERT INTO user_favorites \(user_id, position, media_type, media_slug, title, poster_url, release_year\) VALUES \(\?, \?, \?, \?, \?, \?, \?\)`).
+			WithArgs(int64(7), 1, "film", "dune-2021", "Dune", "https://img/dune.jpg", 2021).
+			WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectExec(`INSERT INTO user_favorites \(user_id, position, media_type, media_slug, title, poster_url, release_year\) VALUES \(\?, \?, \?, \?, \?, \?, \?\)`).
+			WithArgs(int64(7), 2, "series", "severance-2022", "Severance", "https://img/sev.jpg", 2022).
+			WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectCommit()
+
+		if err := store.ReplaceFavorites(ctx, 7, items); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	})
+
+	t.Run("clearing favorites deletes and commits without insert", func(t *testing.T) {
+		mock.ExpectBegin()
+		mock.ExpectExec(`DELETE FROM user_favorites WHERE user_id = \?`).
+			WithArgs(int64(7)).
+			WillReturnResult(sqlmock.NewResult(0, 2))
+		mock.ExpectCommit()
+
+		if err := store.ReplaceFavorites(ctx, 7, nil); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	})
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Errorf("unmet expectations: %v", err)
+	}
+}
+
+func TestUserStore_Diary(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("failed to create sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	store := repository.NewUserStore(db)
+	ctx := context.Background()
+
+	t.Run("returns available years and entries for specific year", func(t *testing.T) {
+		mock.ExpectQuery(`SELECT DISTINCT YEAR\(COALESCE\(watched_at, DATE\(created_at\)\)\) AS y FROM user_media_logs WHERE user_id = \? AND watched = 1 ORDER BY y DESC`).
+			WithArgs(int64(7)).
+			WillReturnRows(sqlmock.NewRows([]string{"y"}).AddRow(2026).AddRow(2025))
+
+		entryRows := sqlmock.NewRows([]string{
+			"id", "media_type", "media_slug", "title", "poster_url", "release_year",
+			"watched_date", "rating", "liked", "has_review", "contains_spoiler", "review_text",
+		}).
+			AddRow(101, "film", "past-lives-2023", "Past Lives", "https://img/pl.jpg", 2023, "2026-12-01", 9, true, true, false, "Indah sekali").
+			AddRow(102, "series", "the-bear-2022", "The Bear", "", 2022, "2026-11-15", nil, false, false, false, "")
+
+		mock.ExpectQuery(`FROM user_media_logs WHERE user_id = \? AND watched = 1 AND YEAR\(COALESCE\(watched_at, DATE\(created_at\)\)\) = \? ORDER BY COALESCE\(watched_at, DATE\(created_at\)\) DESC, id DESC LIMIT 500`).
+			WithArgs(int64(7), 2026).
+			WillReturnRows(entryRows)
+
+		res, err := store.Diary(ctx, 7, 2026)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if res.Year != 2026 {
+			t.Errorf("Year = %d, want 2026", res.Year)
+		}
+		if len(res.AvailableYears) != 2 || res.AvailableYears[0] != 2026 || res.AvailableYears[1] != 2025 {
+			t.Errorf("AvailableYears = %v, want [2026 2025]", res.AvailableYears)
+		}
+		if len(res.Entries) != 2 {
+			t.Fatalf("len(Entries) = %d, want 2", len(res.Entries))
+		}
+		if res.Entries[0].Rating == nil || *res.Entries[0].Rating != 4.5 || !res.Entries[0].Liked || !res.Entries[0].HasReview {
+			t.Errorf("Entries[0] = %+v", res.Entries[0])
+		}
+		if res.Entries[1].Rating != nil || res.Entries[1].HasReview {
+			t.Errorf("Entries[1] = %+v", res.Entries[1])
+		}
+	})
+
+	t.Run("empty diary returns non-nil slices", func(t *testing.T) {
+		mock.ExpectQuery(`SELECT DISTINCT YEAR\(COALESCE\(watched_at, DATE\(created_at\)\)\) AS y FROM user_media_logs WHERE user_id = \? AND watched = 1 ORDER BY y DESC`).
+			WithArgs(int64(9)).
+			WillReturnRows(sqlmock.NewRows([]string{"y"}))
+
+		mock.ExpectQuery(`FROM user_media_logs WHERE user_id = \? AND watched = 1 ORDER BY COALESCE\(watched_at, DATE\(created_at\)\) DESC, id DESC LIMIT 500`).
+			WithArgs(int64(9)).
+			WillReturnRows(sqlmock.NewRows([]string{
+				"id", "media_type", "media_slug", "title", "poster_url", "release_year",
+				"watched_date", "rating", "liked", "has_review", "contains_spoiler", "review_text",
+			}))
+
+		res, err := store.Diary(ctx, 9, 0)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if res.AvailableYears == nil || len(res.AvailableYears) != 0 {
+			t.Errorf("expected non-nil empty AvailableYears, got %#v", res.AvailableYears)
+		}
+		if res.Entries == nil || len(res.Entries) != 0 {
+			t.Errorf("expected non-nil empty Entries, got %#v", res.Entries)
+		}
+	})
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Errorf("unmet expectations: %v", err)
+	}
+}
+
+func TestUserStore_DetailedStats(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("failed to create sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	store := repository.NewUserStore(db)
+	ctx := context.Background()
+
+	t.Run("all-time stats pick latest available year for activity and map decades", func(t *testing.T) {
+		mock.ExpectQuery(`SELECT DISTINCT YEAR\(COALESCE\(watched_at, DATE\(created_at\)\)\) AS y FROM user_media_logs WHERE user_id = \? AND watched = 1 ORDER BY y DESC`).
+			WithArgs(int64(7)).
+			WillReturnRows(sqlmock.NewRows([]string{"y"}).AddRow(2025).AddRow(2024))
+
+		mock.ExpectQuery(`FROM user_media_logs uml\s+LEFT JOIN films f`).
+			WithArgs(int64(7)).
+			WillReturnRows(sqlmock.NewRows([]string{"total_watched", "film_count", "series_count", "total_film_minutes", "average_rating"}).
+				AddRow(10, 7, 3, 840, 4.1))
+
+		mock.ExpectQuery(`UNION ALL`).
+			WithArgs(int64(7), int64(7)).
+			WillReturnRows(sqlmock.NewRows([]string{"slug", "name", "cnt", "avg_rating"}).
+				AddRow("drama", "Drama", 6, 4.3).
+				AddRow("sci-fi", "Sci-Fi", 4, 4.0))
+
+		mock.ExpectQuery(`CASE WHEN uml\.release_year < 1980 THEN 1970 ELSE FLOOR\(uml\.release_year / 10\) \* 10 END AS decade`).
+			WithArgs(int64(7)).
+			WillReturnRows(sqlmock.NewRows([]string{"decade", "cnt"}).
+				AddRow(2020, 5).
+				AddRow(1970, 2))
+
+		mock.ExpectQuery(`MONTH\(COALESCE\(watched_at, DATE\(created_at\)\)\) AS m`).
+			WithArgs(int64(7), 2025).
+			WillReturnRows(sqlmock.NewRows([]string{"m", "cnt"}).
+				AddRow(1, 2).
+				AddRow(12, 4))
+
+		stats, err := store.DetailedStats(ctx, 7, 0, 2026)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if stats.Year != 0 || stats.ActivityYear != 2025 {
+			t.Errorf("Year=%d ActivityYear=%d, want 0 and 2025", stats.Year, stats.ActivityYear)
+		}
+		if stats.TotalWatched != 10 || stats.FilmCount != 7 || stats.SeriesCount != 3 || stats.TotalFilmMinutes != 840 || stats.AverageRating != 4.1 {
+			t.Errorf("unexpected summary: %+v", stats)
+		}
+		if len(stats.TopGenres) != 2 || stats.TopGenres[0].Slug != "drama" {
+			t.Errorf("TopGenres = %+v", stats.TopGenres)
+		}
+		if len(stats.Decades) != 2 || stats.Decades[0].Label != "2020-an" || stats.Decades[1].Decade != 1970 || stats.Decades[1].Label != "< 1980" {
+			t.Errorf("Decades = %+v", stats.Decades)
+		}
+		if len(stats.MonthlyActivity) != 12 {
+			t.Fatalf("len(MonthlyActivity) = %d, want 12", len(stats.MonthlyActivity))
+		}
+		if stats.MonthlyActivity[0].Month != 1 || stats.MonthlyActivity[0].Count != 2 || stats.MonthlyActivity[11].Month != 12 || stats.MonthlyActivity[11].Count != 4 || stats.MonthlyActivity[5].Count != 0 {
+			t.Errorf("MonthlyActivity = %+v", stats.MonthlyActivity)
+		}
+	})
+
+	t.Run("zero logs returns non-nil slices and 12 zeroed monthly buckets with currentYear", func(t *testing.T) {
+		mock.ExpectQuery(`SELECT DISTINCT YEAR`).
+			WithArgs(int64(99)).
+			WillReturnRows(sqlmock.NewRows([]string{"y"}))
+
+		mock.ExpectQuery(`FROM user_media_logs uml\s+LEFT JOIN films f`).
+			WithArgs(int64(99)).
+			WillReturnRows(sqlmock.NewRows([]string{"total_watched", "film_count", "series_count", "total_film_minutes", "average_rating"}).
+				AddRow(0, 0, 0, 0, 0.0))
+
+		mock.ExpectQuery(`UNION ALL`).
+			WithArgs(int64(99), int64(99)).
+			WillReturnRows(sqlmock.NewRows([]string{"slug", "name", "cnt", "avg_rating"}))
+
+		mock.ExpectQuery(`CASE WHEN uml\.release_year < 1980`).
+			WithArgs(int64(99)).
+			WillReturnRows(sqlmock.NewRows([]string{"decade", "cnt"}))
+
+		mock.ExpectQuery(`MONTH\(COALESCE\(watched_at, DATE\(created_at\)\)\) AS m`).
+			WithArgs(int64(99), 2026).
+			WillReturnRows(sqlmock.NewRows([]string{"m", "cnt"}))
+
+		stats, err := store.DetailedStats(ctx, 99, 0, 2026)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if stats.ActivityYear != 2026 {
+			t.Errorf("ActivityYear = %d, want 2026", stats.ActivityYear)
+		}
+		if stats.AvailableYears == nil || stats.TopGenres == nil || stats.Decades == nil || stats.MonthlyActivity == nil {
+			t.Errorf("expected all slices non-nil: %+v", stats)
+		}
+		if len(stats.MonthlyActivity) != 12 {
+			t.Fatalf("len(MonthlyActivity) = %d, want 12", len(stats.MonthlyActivity))
+		}
+	})
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Errorf("unmet expectations: %v", err)
+	}
+}

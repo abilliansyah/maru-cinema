@@ -200,6 +200,29 @@ func (m *mockProfileRepo) UpdateProfile(_ context.Context, userID int64, display
 func (m *mockProfileRepo) ProfileStats(_ context.Context, userID int64) (domain.ProfileStats, error) {
 	return domain.ProfileStats{RatingHistogram: []domain.RatingBucket{}}, nil
 }
+func (m *mockProfileRepo) ListFavorites(_ context.Context, _ int64) ([]domain.FavoriteItem, error) {
+	return []domain.FavoriteItem{}, nil
+}
+func (m *mockProfileRepo) ReplaceFavorites(_ context.Context, _ int64, _ []domain.FavoriteItem) error {
+	return nil
+}
+func (m *mockProfileRepo) Diary(_ context.Context, _ int64, year int) (domain.DiaryResponse, error) {
+	return domain.DiaryResponse{
+		Year:           year,
+		AvailableYears: []int{},
+		Entries:        []domain.DiaryEntry{},
+	}, nil
+}
+func (m *mockProfileRepo) DetailedStats(_ context.Context, _ int64, year int, currentYear int) (domain.DetailedProfileStats, error) {
+	return domain.DetailedProfileStats{
+		Year:            year,
+		ActivityYear:    currentYear,
+		AvailableYears:  []int{},
+		TopGenres:       []domain.GenreStat{},
+		Decades:         []domain.DecadeStat{},
+		MonthlyActivity: []domain.MonthlyStat{},
+	}, nil
+}
 
 type mockRouterLogRepo struct{}
 

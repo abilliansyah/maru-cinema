@@ -78,6 +78,10 @@ type ProfileRepository interface {
 	ByUsername(ctx context.Context, username string) (domain.User, error)
 	UpdateProfile(ctx context.Context, userID int64, displayName, username, bio string) (domain.User, error)
 	ProfileStats(ctx context.Context, userID int64) (domain.ProfileStats, error)
+	ListFavorites(ctx context.Context, userID int64) ([]domain.FavoriteItem, error)
+	ReplaceFavorites(ctx context.Context, userID int64, items []domain.FavoriteItem) error
+	Diary(ctx context.Context, userID int64, year int) (domain.DiaryResponse, error)
+	DetailedStats(ctx context.Context, userID int64, year int, currentYear int) (domain.DetailedProfileStats, error)
 }
 
 // WatchlistRepository persists per-user watchlists.
