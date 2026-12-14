@@ -6,6 +6,7 @@ import {
   AUTO_NEXT_STORAGE_KEY,
   computeProgressPercent,
   formatRemainingMinutes,
+  isEpisodeCompleted,
   shouldResumeFromPosition,
   findNextEpisode,
   buildContinueWatchingHref,
@@ -46,6 +47,21 @@ describe('formatRemainingMinutes', () => {
     assert.equal(formatRemainingMinutes(950, 1000), '');
     assert.equal(formatRemainingMinutes(100, 0), '');
     assert.equal(formatRemainingMinutes(100, -50), '');
+  });
+});
+
+describe('isEpisodeCompleted', () => {
+  it('returns false below 90% threshold and true at or above 90%', () => {
+    assert.equal(isEpisodeCompleted(2690, 3000), false);
+    assert.equal(isEpisodeCompleted(2700, 3000), true);
+    assert.equal(isEpisodeCompleted(3000, 3000), true);
+  });
+
+  it('returns false for invalid or negative inputs', () => {
+    assert.equal(isEpisodeCompleted(0, 0), false);
+    assert.equal(isEpisodeCompleted(-10, 100), false);
+    assert.equal(isEpisodeCompleted(50, -100), false);
+    assert.equal(isEpisodeCompleted(NaN, 100), false);
   });
 });
 

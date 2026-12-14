@@ -93,6 +93,7 @@ function SeriesDetailContent() {
   const [logModalOpen, setLogModalOpen] = useState(false);
   const [seriesProgress, setSeriesProgress] = useState(null);
   const [seriesProgressLoaded, setSeriesProgressLoaded] = useState(false);
+  const [seriesProgressSlug, setSeriesProgressSlug] = useState(null);
   const [autoNextEnabled, setAutoNextEnabled] = useState(true);
   const [autoNextState, setAutoNextState] = useState({
     visible: false,
@@ -107,8 +108,10 @@ function SeriesDetailContent() {
   const deepLinkHandledRef = useRef(false);
   const activeEpisodeRef = useRef(null);
   const seriesDataRef = useRef(null);
+  const currentTimeRef = useRef(0);
   const durationRef = useRef(0);
   const autoNextTimerRef = useRef(null);
+  const autoNextEpochRef = useRef(0);
   const episodeProgressMapRef = useRef({});
   const isAuthenticatedRef = useRef(isAuthenticated);
   const slugRef = useRef(slug);
@@ -181,16 +184,23 @@ function SeriesDetailContent() {
     const ep = activeEpisodeRef.current;
     const video = videoRef.current;
     const data = seriesDataRef.current;
-    if (!ep || !video || !data) return;
+    if (!ep || !data) return;
 
-    const rawDuration = video.duration;
+    const rawDuration =
+      video && Number.isFinite(video.duration) && video.duration > 0
+        ? video.duration
+        : durationRef.current;
     if (!Number.isFinite(rawDuration) || rawDuration <= 0) return;
 
     const dur = Math.round(rawDuration);
+    const rawCurrentTime =
+      video && Number.isFinite(video.currentTime) && video.currentTime > 0
+        ? video.currentTime
+        : currentTimeRef.current;
     const seconds =
       overrideSeconds != null
         ? Math.round(overrideSeconds)
-        : Math.floor(video.currentTime || 0);
+        : Math.floor(rawCurrentTime || 0);
 
     if (overrideSeconds == null && seconds < 5) return;
 
@@ -262,21 +272,27 @@ function SeriesDetailContent() {
     }
     return () => {
       isMountedRef.current = false;
+      autoNextEpochRef.current += 1;
       clearAutoNextTimer();
       saveEpisodeProgress({ force: true });
     };
   }, [clearAutoNextTimer, saveEpisodeProgress]);
 
   const toggleAutoNext = () => {
-    setAutoNextEnabled((prev) => {
-      const next = !prev;
-      try {
-        window.localStorage.setItem(AUTO_NEXT_STORAGE_KEY, String(next));
-      } catch {
-        // Ignore storage access errors
-      }
-      return next;
-    });
+    const next = !autoNextEnabled;
+    setAutoNextEnabled(next);
+    try {
+      window.localStorage.setItem(AUTO_NEXT_STORAGE_KEY, String(next));
+    } catch {
+      // Ignore storage access errors
+    }
+    if (!next) {
+      autoNextEpochRef.current += 1;
+      clearAutoNextTimer();
+      setAutoNextState((prev) =>
+        prev.visible ? { ...prev, countdown: 0, loadingNext: false } : prev
+      );
+    }
   };
 
   useEffect(() => {
@@ -299,6 +315,8 @@ function SeriesDetailContent() {
     setLogModalOpen(false);
     setSeriesProgress(null);
     setSeriesProgressLoaded(false);
+    setSeriesProgressSlug(null);
+    autoNextEpochRef.current += 1;
     clearAutoNextTimer();
     setAutoNextState({
       visible: false,
@@ -307,6 +325,8 @@ function SeriesDetailContent() {
       countdown: AUTO_NEXT_SECONDS,
       loadingNext: false,
     });
+    currentTimeRef.current = 0;
+    durationRef.current = 0;
     pendingResumeRef.current = 0;
     lastSavedAtRef.current = 0;
     deepLinkHandledRef.current = false;
@@ -375,10 +395,12 @@ function SeriesDetailContent() {
     if (!isAuthenticated || !slug) {
       setSeriesProgress(null);
       setSeriesProgressLoaded(true);
+      setSeriesProgressSlug(slug || null);
       return;
     }
     let active = true;
     setSeriesProgressLoaded(false);
+    setSeriesProgressSlug(null);
     history
       .getSeriesProgress(slug)
       .then((data) => {
@@ -388,7 +410,10 @@ function SeriesDetailContent() {
         if (active) setSeriesProgress(null);
       })
       .finally(() => {
-        if (active) setSeriesProgressLoaded(true);
+        if (active) {
+          setSeriesProgressLoaded(true);
+          setSeriesProgressSlug(slug);
+        }
       });
     return () => {
       active = false;
@@ -520,6 +545,7 @@ function SeriesDetailContent() {
         saveEpisodeProgress({ force: true });
       }
 
+      autoNextEpochRef.current += 1;
       clearAutoNextTimer();
       setAutoNextState({
         visible: false,
@@ -538,6 +564,10 @@ function SeriesDetailContent() {
       } else {
         pendingResumeRef.current = 0;
       }
+      currentTimeRef.current = 0;
+      durationRef.current = 0;
+      setCurrentTime(0);
+      setDuration(0);
       lastSavedAtRef.current = 0;
 
       setActiveEpisode({
@@ -611,7 +641,14 @@ function SeriesDetailContent() {
   };
 
   useEffect(() => {
-    if (!seriesData || authLoading || !seriesProgressLoaded || deepLinkHandledRef.current) {
+    if (
+      !seriesData ||
+      seriesData.slug !== slug ||
+      authLoading ||
+      !seriesProgressLoaded ||
+      (isAuthenticated && seriesProgressSlug !== slug) ||
+      deepLinkHandledRef.current
+    ) {
       return;
     }
     const rawSeason = searchParams.get('season');
@@ -642,9 +679,12 @@ function SeriesDetailContent() {
       active = false;
     };
   }, [
+    slug,
     seriesData,
     authLoading,
+    isAuthenticated,
     seriesProgressLoaded,
+    seriesProgressSlug,
     searchParams,
     ensureSeasonEpisodes,
     handlePlayEpisode,
@@ -749,7 +789,12 @@ function SeriesDetailContent() {
       if (hlsRef.current) {
         hlsRef.current.destroy();
         hlsRef.current = null;
+      } else {
+        video.pause();
+        video.removeAttribute('src');
+        video.load();
       }
+      setPlaying(false);
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [streamURL]);
@@ -758,6 +803,7 @@ function SeriesDetailContent() {
   const handleTimeUpdate = () => {
     if (!videoRef.current) return;
     const v = videoRef.current;
+    currentTimeRef.current = v.currentTime;
     setCurrentTime(v.currentTime);
 
     // Sync active subtitle text
@@ -817,17 +863,25 @@ function SeriesDetailContent() {
     const nextEp = targetNext || autoNextState.nextEpisode;
     if (!nextEp) return;
     clearAutoNextTimer();
+    const requestEpoch = ++autoNextEpochRef.current;
 
     let episodeObj = nextEp.episode;
     if (nextEp.needsSeasonFetch) {
       setAutoNextState((prev) => ({ ...prev, loadingNext: true }));
       const fetched = await ensureSeasonEpisodes(nextEp.seasonNumber);
+      if (!isMountedRef.current || autoNextEpochRef.current !== requestEpoch) {
+        return;
+      }
       episodeObj =
         fetched.find((ep) => ep.episode_number === nextEp.episodeNumber) ||
         fetched[0] ||
         { episode_number: nextEp.episodeNumber };
     } else {
       setActiveSeason(nextEp.seasonNumber);
+    }
+
+    if (!isMountedRef.current || autoNextEpochRef.current !== requestEpoch) {
+      return;
     }
 
     setAutoNextState({
@@ -846,14 +900,19 @@ function SeriesDetailContent() {
   };
 
   const handleCancelAutoNext = () => {
+    autoNextEpochRef.current += 1;
     clearAutoNextTimer();
-    setAutoNextState({
-      visible: false,
-      nextEpisode: null,
-      isSeriesFinale: false,
-      countdown: AUTO_NEXT_SECONDS,
-      loadingNext: false,
-    });
+    setAutoNextState((prev) =>
+      prev.visible || prev.loadingNext
+        ? {
+            visible: false,
+            nextEpisode: null,
+            isSeriesFinale: false,
+            countdown: AUTO_NEXT_SECONDS,
+            loadingNext: false,
+          }
+        : prev
+    );
   };
 
   const handleEpisodeEnded = () => {
@@ -1278,7 +1337,16 @@ function SeriesDetailContent() {
                   onClick={togglePlay}
                   onTimeUpdate={handleTimeUpdate}
                   onLoadedMetadata={handleLoadedMetadata}
-                  onPlay={() => setPlaying(true)}
+                  onDurationChange={() => {
+                    if (videoRef.current && Number.isFinite(videoRef.current.duration)) {
+                      durationRef.current = videoRef.current.duration;
+                      setDuration(videoRef.current.duration);
+                    }
+                  }}
+                  onPlay={() => {
+                    setPlaying(true);
+                    handleCancelAutoNext();
+                  }}
                   onPause={() => {
                     setPlaying(false);
                     saveEpisodeProgress({ force: true });

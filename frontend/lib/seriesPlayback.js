@@ -48,6 +48,22 @@ export function formatRemainingMinutes(progressSeconds, durationSeconds) {
 }
 
 /**
+ * Return true iff progress has reached the 90% completion threshold.
+ */
+export function isEpisodeCompleted(progressSeconds, durationSeconds) {
+  if (
+    !Number.isFinite(progressSeconds) ||
+    !Number.isFinite(durationSeconds) ||
+    durationSeconds <= 0 ||
+    progressSeconds < 0
+  ) {
+    return false;
+  }
+
+  return progressSeconds / durationSeconds >= COMPLETION_THRESHOLD;
+}
+
+/**
  * Return true iff playback should auto-resume from saved position
  * (at least 5s watched and below 90% completion threshold).
  */

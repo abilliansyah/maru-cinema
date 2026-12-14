@@ -394,7 +394,10 @@ export default function Home() {
     if (removingKeysRef.current.has(key)) return;
     removingKeysRef.current.add(key);
 
-    const prevList = continueWatching;
+    const originalIndex = continueWatching.findIndex(
+      (entry) =>
+        entry.media_type === item.media_type && entry.media_slug === item.media_slug
+    );
     setContinueWatching((prev) =>
       prev.filter(
         (entry) =>
@@ -405,7 +408,17 @@ export default function Home() {
     try {
       await history.remove(item.media_type, item.media_slug);
     } catch {
-      setContinueWatching(prevList);
+      setContinueWatching((prev) => {
+        const exists = prev.some(
+          (entry) =>
+            entry.media_type === item.media_type && entry.media_slug === item.media_slug
+        );
+        if (exists) return prev;
+        const next = [...prev];
+        const insertAt = originalIndex >= 0 ? Math.min(originalIndex, next.length) : 0;
+        next.splice(insertAt, 0, item);
+        return next;
+      });
     } finally {
       removingKeysRef.current.delete(key);
     }

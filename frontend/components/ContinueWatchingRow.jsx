@@ -15,6 +15,7 @@ import {
   buildContinueWatchingHref,
   computeProgressPercent,
   formatRemainingMinutes,
+  isEpisodeCompleted,
 } from '@/lib/seriesPlayback';
 
 const SCROLL_PX = 700;
@@ -82,7 +83,10 @@ export default function ContinueWatchingRow({ items = [], onRemove }) {
                 item.progress_seconds,
                 item.duration_seconds
               );
-              const isCompleted = percent >= 90;
+              const isCompleted = isEpisodeCompleted(
+                item.progress_seconds,
+                item.duration_seconds
+              );
               const remainingLabel = formatRemainingMinutes(
                 item.progress_seconds,
                 item.duration_seconds
