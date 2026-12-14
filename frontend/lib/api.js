@@ -20,6 +20,7 @@ class APIError extends Error {
     this.name = 'APIError';
     this.status = status;
     this.data = data;
+    this.code = data && typeof data === 'object' ? data.code || null : null;
   }
 }
 
@@ -428,6 +429,13 @@ export const admin = {
   async clearCookies(adminKey) {
     return fetchAPI('/admin/idlix-cookies', {
       method: 'DELETE',
+      headers: { 'X-Admin-Key': adminKey },
+    });
+  },
+
+  async testCookies(adminKey) {
+    return fetchAPI('/admin/idlix-cookies/test', {
+      method: 'POST',
       headers: { 'X-Admin-Key': adminKey },
     });
   },

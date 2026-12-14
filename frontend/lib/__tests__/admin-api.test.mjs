@@ -115,6 +115,14 @@ describe('admin API', () => {
     assert.equal(calls[0].options.headers['X-Admin-Key'], 'secret-key-123');
   });
 
+  it('testCookies sends POST /admin/idlix-cookies/test with X-Admin-Key', async () => {
+    await admin.testCookies('secret-key-123');
+    assert.equal(calls.length, 1);
+    assert.ok(calls[0].url.endsWith('/admin/idlix-cookies/test'));
+    assert.equal(calls[0].options.method, 'POST');
+    assert.equal(calls[0].options.headers['X-Admin-Key'], 'secret-key-123');
+  });
+
   it('getSyncStatus sends GET /admin/sync/status with X-Admin-Key', async () => {
     await admin.getSyncStatus('secret-key-123');
 

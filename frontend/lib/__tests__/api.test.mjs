@@ -16,6 +16,15 @@ describe('APIError', () => {
     const err = new APIError('Internal Error', 500, null);
     assert.equal(err.status, 500);
     assert.equal(err.data, null);
+    assert.equal(err.code, null);
+  });
+
+  it('extracts structured error code from data.code when present', () => {
+    const err = new APIError('Session expired', 502, {
+      error: 'Session expired',
+      code: 'idlix_session_expired',
+    });
+    assert.equal(err.code, 'idlix_session_expired');
   });
 });
 
