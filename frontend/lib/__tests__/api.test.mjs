@@ -1,6 +1,6 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { APIError, auth, account, catalog, series, watchlist, mergeSearchResults } from '../api.js';
+import { APIError, auth, account, catalog, series, watchlist, history, mergeSearchResults } from '../api.js';
 
 describe('APIError', () => {
   it('creates an APIError instance with status and data', () => {
@@ -576,5 +576,111 @@ describe('discovery catalog and series API', () => {
     assert.equal(parsed.searchParams.get('year_to'), '2022');
     assert.equal(parsed.searchParams.get('sort'), 'rating');
     assert.equal(parsed.searchParams.get('q'), 'dark');
+  });
+});
+
+describe('history API', () => {
+  let originalFetch;
+
+  beforeEach(() => {
+    originalFetch = global.fetch;
+  });
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+  });
+
+  it('history.record forwards season_number and episode_number (defaulting to 0)', async () => {
+    const calls = [];
+    global.fetch = async (url, options) => {
+      calls.push({ url, options });
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: (n) => (n.toLowerCase() === 'content-type' ? 'application/json' : null) },
+        json: async () => ({ ok: true }),
+      };
+    };
+
+    await history.record({
+      media_type: 'series',
+      media_slug: 'dark-2017',
+      title: 'Dark',
+      poster_url: '/poster.jpg',
+      progress_seconds: 120,
+      duration_seconds: 3600,
+      season_number: 2,
+      episode_number: 4,
+    });
+
+    await history.record({
+      media_type: 'film',
+      media_slug: 'dune-2021',
+      title: 'Dune',
+      poster_url: '/dune.jpg',
+      progress_seconds: 60,
+      duration_seconds: 7200,
+    });
+
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0].url, '/api/history');
+    assert.equal(calls[0].options.method, 'POST');
+    assert.deepEqual(JSON.parse(calls[0].options.body), {
+      media_type: 'series',
+      media_slug: 'dark-2017',
+      title: 'Dark',
+      poster_url: '/poster.jpg',
+      progress_seconds: 120,
+      duration_seconds: 3600,
+      season_number: 2,
+      episode_number: 4,
+    });
+    assert.deepEqual(JSON.parse(calls[1].options.body), {
+      media_type: 'film',
+      media_slug: 'dune-2021',
+      title: 'Dune',
+      poster_url: '/dune.jpg',
+      progress_seconds: 60,
+      duration_seconds: 7200,
+      season_number: 0,
+      episode_number: 0,
+    });
+  });
+
+  it('history.remove sends DELETE /api/history/{mediaType}/{slug} and handles 204', async () => {
+    let calledUrl;
+    let calledOptions;
+    global.fetch = async (url, options) => {
+      calledUrl = url;
+      calledOptions = options;
+      return {
+        ok: true,
+        status: 204,
+        headers: { get: () => null },
+      };
+    };
+
+    const res = await history.remove('series', 'dark-2017');
+    assert.equal(calledUrl, '/api/history/series/dark-2017');
+    assert.equal(calledOptions.method, 'DELETE');
+    assert.equal(res, null);
+  });
+
+  it('history.getSeriesProgress sends GET /api/history/series/{slug}', async () => {
+    let calledUrl;
+    global.fetch = async (url) => {
+      calledUrl = url;
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: (n) => (n.toLowerCase() === 'content-type' ? 'application/json' : null) },
+        json: async () => ({ episodes: [{ season_number: 1, episode_number: 2, progress_seconds: 300, duration_seconds: 1800 }] }),
+      };
+    };
+
+    const res = await history.getSeriesProgress('dark-2017');
+    assert.equal(calledUrl, '/api/history/series/dark-2017');
+    assert.equal(res.episodes.length, 1);
+    assert.equal(res.episodes[0].episode_number, 2);
   });
 });

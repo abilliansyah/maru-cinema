@@ -515,7 +515,16 @@ export const history = {
     return fetchAPI(`/history?limit=${encodeURIComponent(limit)}`);
   },
 
-  async record({ media_type, media_slug, title, poster_url, progress_seconds, duration_seconds }) {
+  async record({
+    media_type,
+    media_slug,
+    title,
+    poster_url,
+    progress_seconds,
+    duration_seconds,
+    season_number = 0,
+    episode_number = 0,
+  }) {
     return fetchAPI('/history', {
       method: 'POST',
       body: JSON.stringify({
@@ -525,8 +534,20 @@ export const history = {
         poster_url,
         progress_seconds,
         duration_seconds,
+        season_number,
+        episode_number,
       }),
     });
+  },
+
+  async remove(mediaType, slug) {
+    return fetchAPI(`/history/${encodeURIComponent(mediaType)}/${encodeURIComponent(slug)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  async getSeriesProgress(slug) {
+    return fetchAPI(`/history/series/${encodeURIComponent(slug)}`);
   },
 };
 
