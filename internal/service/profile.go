@@ -99,20 +99,27 @@ func (s *ProfileService) SetFavorites(ctx context.Context, userID int64, items [
 		if mediaSlug == "" {
 			return nil, fmt.Errorf("%w: media_slug is required", ErrInvalidProfile)
 		}
-		key := mediaType + ":" + mediaSlug
+		key := mediaType + ":" + strings.ToLower(mediaSlug)
 		if _, dup := seen[key]; dup {
 			return nil, fmt.Errorf("%w: duplicate favorite item", ErrInvalidProfile)
 		}
 		seen[key] = struct{}{}
 
-		title, posterURL, releaseYear, err := s.resolveFavoriteMetadata(ctx, mediaType, mediaSlug)
+		canonicalSlug, title, posterURL, releaseYear, err := s.resolveFavoriteMetadata(ctx, mediaType, mediaSlug)
 		if err != nil {
 			return nil, err
+		}
+		canonicalKey := mediaType + ":" + strings.ToLower(canonicalSlug)
+		if canonicalKey != key {
+			if _, dup := seen[canonicalKey]; dup {
+				return nil, fmt.Errorf("%w: duplicate favorite item", ErrInvalidProfile)
+			}
+			seen[canonicalKey] = struct{}{}
 		}
 		resolved = append(resolved, domain.FavoriteItem{
 			Position:    i + 1,
 			MediaType:   mediaType,
-			MediaSlug:   mediaSlug,
+			MediaSlug:   canonicalSlug,
 			Title:       title,
 			PosterURL:   posterURL,
 			ReleaseYear: releaseYear,
@@ -125,34 +132,42 @@ func (s *ProfileService) SetFavorites(ctx context.Context, userID int64, items [
 	return resolved, nil
 }
 
-func (s *ProfileService) resolveFavoriteMetadata(ctx context.Context, mediaType, mediaSlug string) (title, posterURL string, releaseYear int, err error) {
+func (s *ProfileService) resolveFavoriteMetadata(ctx context.Context, mediaType, mediaSlug string) (canonicalSlug, title, posterURL string, releaseYear int, err error) {
 	switch mediaType {
 	case "film":
 		if s.films == nil {
-			return "", "", 0, domain.ErrMediaNotFound
+			return "", "", "", 0, domain.ErrMediaNotFound
 		}
 		f, err := s.films.BySlug(ctx, mediaSlug)
 		if errors.Is(err, domain.ErrFilmNotFound) {
-			return "", "", 0, domain.ErrMediaNotFound
+			return "", "", "", 0, domain.ErrMediaNotFound
 		}
 		if err != nil {
-			return "", "", 0, err
+			return "", "", "", 0, err
 		}
-		return f.Title, f.PosterURL, f.ReleaseYear, nil
+		canonicalSlug = f.Slug
+		if canonicalSlug == "" {
+			canonicalSlug = mediaSlug
+		}
+		return canonicalSlug, f.Title, f.PosterURL, f.ReleaseYear, nil
 	case "series":
 		if s.series == nil {
-			return "", "", 0, domain.ErrMediaNotFound
+			return "", "", "", 0, domain.ErrMediaNotFound
 		}
 		ser, err := s.series.BySlug(ctx, mediaSlug)
 		if errors.Is(err, domain.ErrSeriesNotFound) {
-			return "", "", 0, domain.ErrMediaNotFound
+			return "", "", "", 0, domain.ErrMediaNotFound
 		}
 		if err != nil {
-			return "", "", 0, err
+			return "", "", "", 0, err
 		}
-		return ser.Title, ser.PosterPath, ser.FirstAirYear, nil
+		canonicalSlug = ser.Slug
+		if canonicalSlug == "" {
+			canonicalSlug = mediaSlug
+		}
+		return canonicalSlug, ser.Title, ser.PosterPath, ser.FirstAirYear, nil
 	default:
-		return "", "", 0, domain.ErrInvalidMediaType
+		return "", "", "", 0, domain.ErrInvalidMediaType
 	}
 }
 

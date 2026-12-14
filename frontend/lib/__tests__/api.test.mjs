@@ -700,8 +700,12 @@ describe('profile API (favorites, diary, stats)', () => {
     let calledUrl;
     let calledOptions;
     const items = [
-      { media_type: 'film', media_slug: 'dune-2021', position: 1 },
-      { media_type: 'series', media_slug: 'dark-2017', position: 2 },
+      { media_type: 'film', media_slug: 'dune-2021' },
+      { media_type: 'series', media_slug: 'dark-2017' },
+    ];
+    const responsePayload = [
+      { position: 1, media_type: 'film', media_slug: 'dune-2021', title: 'Dune', poster_url: '/dune.jpg', release_year: 2021 },
+      { position: 2, media_type: 'series', media_slug: 'dark-2017', title: 'Dark', poster_url: '/dark.jpg', release_year: 2017 },
     ];
     global.fetch = async (url, options) => {
       calledUrl = url;
@@ -710,7 +714,7 @@ describe('profile API (favorites, diary, stats)', () => {
         ok: true,
         status: 200,
         headers: { get: (n) => (n.toLowerCase() === 'content-type' ? 'application/json' : null) },
-        json: async () => ({ favorites: items }),
+        json: async () => responsePayload,
       };
     };
 
@@ -719,7 +723,7 @@ describe('profile API (favorites, diary, stats)', () => {
     assert.equal(calledOptions.method, 'PUT');
     assert.equal(calledOptions.credentials, 'include');
     assert.deepEqual(JSON.parse(calledOptions.body), { items });
-    assert.deepEqual(res, { favorites: items });
+    assert.deepEqual(res, responsePayload);
   });
 
   it('profile.getDiary sends GET /api/users/{username}/diary with optional year query', async () => {

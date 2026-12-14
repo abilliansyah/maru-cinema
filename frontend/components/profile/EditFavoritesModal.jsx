@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import {
   CaretLeft,
@@ -47,6 +47,11 @@ export default function EditFavoritesModal({
   const [searchError, setSearchError] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const onCloseRef = useRef(onClose);
+  const savingRef = useRef(saving);
+
+  onCloseRef.current = onClose;
+  savingRef.current = saving;
 
   useEffect(() => {
     if (!isOpen) return;
@@ -71,8 +76,8 @@ export default function EditFavoritesModal({
     if (!isOpen) return;
 
     const handleKeyDown = (event) => {
-      if (event.key === 'Escape' && !saving) {
-        onClose?.();
+      if (event.key === 'Escape' && !savingRef.current) {
+        onCloseRef.current?.();
       }
     };
 
@@ -84,7 +89,7 @@ export default function EditFavoritesModal({
       document.body.style.overflow = previousOverflow;
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isOpen, saving, onClose]);
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen) return;

@@ -344,7 +344,7 @@ func TestRouter_CommunityAndListsRoutes(t *testing.T) {
 	})
 
 	t.Run("profile and community routes are wired", func(t *testing.T) {
-		for _, path := range []string{"/users/alice", "/community/most-liked", "/community/popular-lists"} {
+		for _, path := range []string{"/users/alice", "/users/alice/diary", "/users/alice/stats", "/community/most-liked", "/community/popular-lists"} {
 			req := httptest.NewRequest(http.MethodGet, path, nil)
 			rec := httptest.NewRecorder()
 			r.ServeHTTP(rec, req)
@@ -358,6 +358,13 @@ func TestRouter_CommunityAndListsRoutes(t *testing.T) {
 		r.ServeHTTP(recMe, reqMe)
 		if recMe.Code != http.StatusUnauthorized {
 			t.Errorf("unauth GET /auth/me status = %d, want 401", recMe.Code)
+		}
+
+		reqFav := httptest.NewRequest(http.MethodPut, "/profile/me/favorites", strings.NewReader(`{"items":[]}`))
+		recFav := httptest.NewRecorder()
+		r.ServeHTTP(recFav, reqFav)
+		if recFav.Code != http.StatusUnauthorized {
+			t.Errorf("unauth PUT /profile/me/favorites status = %d, want 401", recFav.Code)
 		}
 
 		reqLog := httptest.NewRequest(http.MethodPut, "/logs/film/test-film", strings.NewReader(`{"watched":true}`))

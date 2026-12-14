@@ -101,7 +101,7 @@ Never import `net/http` or `database/sql` inside `internal/domain` or `internal/
 - `watch_history` (with `season_number`/`episode_number`) and `series_episode_progress` are strictly independent from `user_media_logs`.
 
 ### Profile, Favorites, Diary & Stats (`/users/{username}*`, `/profile/me/favorites`)
-- `GET /users/{username}` returns public profile data including `favorites` (Top 4); `GET /users/{username}/diary` returns chronological `user_media_logs` entries (`watched_at`/`updated_at`); `GET /users/{username}/stats` returns aggregate rating/genre/activity stats.
+- `GET /users/{username}` returns public profile data including `favorites` (Top 4); `GET /users/{username}/diary` returns chronological `user_media_logs` entries (`watched_at`/`created_at`, `COALESCE(watched_at, DATE(created_at))`); `GET /users/{username}/stats` returns aggregate rating/genre/activity stats.
 - `PUT /profile/me/favorites` requires `middleware.RequireAuth` and sets `Cache-Control: private, no-store`.
 
 ### Search & Catalog Rules

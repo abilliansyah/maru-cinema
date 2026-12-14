@@ -17,8 +17,9 @@ type mockProfileRepo struct {
 	statsByID         map[int64]domain.ProfileStats
 	favoritesByID     map[int64][]domain.FavoriteItem
 	diaryByID         map[int64]domain.DiaryResponse
-	detailedStatsByID map[int64]domain.DetailedProfileStats
-	lastCurrentYear   int
+	detailedStatsByID     map[int64]domain.DetailedProfileStats
+	lastCurrentYear       int
+	replaceFavoritesCalls int
 }
 
 func newMockProfileRepo() *mockProfileRepo {
@@ -84,6 +85,7 @@ func (m *mockProfileRepo) ListFavorites(_ context.Context, userID int64) ([]doma
 }
 
 func (m *mockProfileRepo) ReplaceFavorites(_ context.Context, userID int64, items []domain.FavoriteItem) error {
+	m.replaceFavoritesCalls++
 	cp := make([]domain.FavoriteItem, len(items))
 	copy(cp, items)
 	m.favoritesByID[userID] = cp
@@ -120,6 +122,9 @@ type mockProfileFilmRepo struct {
 func (m *mockProfileFilmRepo) BySlug(_ context.Context, slug string) (domain.Film, error) {
 	f, ok := m.films[slug]
 	if !ok {
+		f, ok = m.films[strings.ToLower(slug)]
+	}
+	if !ok {
 		return domain.Film{}, domain.ErrFilmNotFound
 	}
 	return f, nil
@@ -149,6 +154,9 @@ type mockProfileSeriesRepo struct {
 
 func (m *mockProfileSeriesRepo) BySlug(_ context.Context, slug string) (domain.Series, error) {
 	s, ok := m.series[slug]
+	if !ok {
+		s, ok = m.series[strings.ToLower(slug)]
+	}
 	if !ok {
 		return domain.Series{}, domain.ErrSeriesNotFound
 	}
@@ -375,6 +383,37 @@ func TestProfileService_SetFavorites(t *testing.T) {
 		_, err := svc.SetFavorites(context.Background(), 1, items)
 		if !errors.Is(err, service.ErrInvalidProfile) {
 			t.Errorf("got %v, want ErrInvalidProfile", err)
+		}
+	})
+
+	t.Run("rejects case-variant duplicate slugs without calling ReplaceFavorites", func(t *testing.T) {
+		callsBefore := repo.replaceFavoritesCalls
+		items := []domain.FavoriteInput{
+			{MediaType: "film", MediaSlug: "Parasite"},
+			{MediaType: "film", MediaSlug: "parasite"},
+		}
+		_, err := svc.SetFavorites(context.Background(), 1, items)
+		if !errors.Is(err, service.ErrInvalidProfile) {
+			t.Errorf("got %v, want ErrInvalidProfile", err)
+		}
+		if repo.replaceFavoritesCalls != callsBefore {
+			t.Errorf("ReplaceFavorites called %d times, want %d", repo.replaceFavoritesCalls, callsBefore)
+		}
+	})
+
+	t.Run("persists canonical slug for mixed-case input", func(t *testing.T) {
+		items := []domain.FavoriteInput{
+			{MediaType: "film", MediaSlug: "Parasite"},
+		}
+		got, err := svc.SetFavorites(context.Background(), 1, items)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(got) != 1 || got[0].MediaSlug != "parasite" {
+			t.Errorf("got %+v, want canonical MediaSlug 'parasite'", got)
+		}
+		if len(repo.favoritesByID[1]) != 1 || repo.favoritesByID[1][0].MediaSlug != "parasite" {
+			t.Errorf("persisted %+v, want canonical MediaSlug 'parasite'", repo.favoritesByID[1])
 		}
 	})
 
