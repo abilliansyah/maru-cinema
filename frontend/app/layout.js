@@ -1,6 +1,7 @@
 import { Inter, Cinzel } from 'next/font/google'
 import './globals.css'
 import { AuthProvider } from '@/hooks/useAuth'
+import { ToastProvider } from '@/hooks/useToast'
 
 const inter = Inter({ 
   subsets: ['latin'],
@@ -26,7 +27,9 @@ export default function RootLayout({ children }) {
     <html lang="id" className="scroll-smooth">
       <body className={`${inter.className} ${cinzel.variable} bg-[#07080b] text-slate-100 antialiased selection:bg-rose-600 selection:text-white`}>
         <AuthProvider>
-          {children}
+          <ToastProvider>
+            {children}
+          </ToastProvider>
         </AuthProvider>
       </body>
     </html>
