@@ -9,6 +9,7 @@ import Footer from '@/components/Footer';
 import { history, logs, series, watchlist } from '@/lib/api';
 import { genreNameToSlug } from '@/lib/catalogFilters';
 import { hasValidTrailer } from '@/lib/youtube';
+import { shareOrCopyLink } from '@/lib/shareLink';
 import {
   AUTO_NEXT_SECONDS,
   AUTO_NEXT_STORAGE_KEY,
@@ -18,6 +19,7 @@ import {
   shouldResumeFromPosition,
 } from '@/lib/seriesPlayback';
 import { useAuth } from '@/hooks/useAuth';
+import { useToast } from '@/hooks/useToast';
 import MediaActionBar from '@/components/community/MediaActionBar';
 import CommunityReviewsSection from '@/components/community/CommunityReviewsSection';
 import AutoNextOverlay from '@/components/detail/AutoNextOverlay';
@@ -47,6 +49,7 @@ import {
   CheckCircle,
   PictureInPicture,
   BookmarkSimple,
+  ShareNetwork,
 } from '@phosphor-icons/react';
 
 function SeriesDetailFallback() {
@@ -77,6 +80,7 @@ function SeriesDetailContent() {
   const searchParams = useSearchParams();
   const slug = params.slug;
   const { isAuthenticated, loading: authLoading } = useAuth();
+  const toast = useToast();
 
   const [seriesData, setSeriesData] = useState(null);
   const [tmdb, setTmdb] = useState(null);
@@ -430,12 +434,15 @@ function SeriesDetailContent() {
       if (inWatchlist) {
         await watchlist.removeSeries(slug);
         setInWatchlist(false);
+        toast.info('Dihapus dari Daftar.');
       } else {
         await watchlist.addSeries(slug);
         setInWatchlist(true);
+        toast.success('Ditambahkan ke Daftar.');
       }
     } catch (err) {
       console.error('Failed to toggle series watchlist:', err);
+      toast.error('Gagal memperbarui Daftar.');
     } finally {
       setWatchlistLoading(false);
     }
@@ -1153,27 +1160,46 @@ function SeriesDetailContent() {
                 </button>
               )}
 
-              <button
-                onClick={handleWatchlistToggle}
-                disabled={watchlistLoading}
-                className={`w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md text-xs font-medium border transition-colors disabled:opacity-50 ${
-                  inWatchlist
-                    ? 'bg-[#14181c] border-[#e11d48]/50 text-rose-400'
-                    : 'bg-[#14181c] hover:bg-[#1c2228] border-white/[0.08] text-zinc-300 hover:text-white'
-                }`}
-              >
-                <BookmarkSimple
-                  weight={inWatchlist ? 'fill' : 'regular'}
-                  className="w-3.5 h-3.5 shrink-0"
-                />
-                <span>
-                  {watchlistLoading
-                    ? 'Memproses...'
-                    : inWatchlist
-                    ? 'Tersimpan di Daftar'
-                    : 'Tambah ke Daftar'}
-                </span>
-              </button>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={handleWatchlistToggle}
+                  disabled={watchlistLoading}
+                  className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md text-xs font-medium border transition-colors disabled:opacity-50 ${
+                    inWatchlist
+                      ? 'bg-[#14181c] border-[#e11d48]/50 text-rose-400'
+                      : 'bg-[#14181c] hover:bg-[#1c2228] border-white/[0.08] text-zinc-300 hover:text-white'
+                  }`}
+                >
+                  <BookmarkSimple
+                    weight={inWatchlist ? 'fill' : 'regular'}
+                    className="w-3.5 h-3.5 shrink-0"
+                  />
+                  <span className="truncate">
+                    {watchlistLoading ? '...' : inWatchlist ? 'Tersimpan' : 'Daftar'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const outcome = await shareOrCopyLink({
+                      title: seriesData.title,
+                      text: seriesData.overview,
+                      url: window.location.href,
+                    });
+                    if (outcome === 'copied') {
+                      toast.success('Tautan serial berhasil disalin.');
+                    } else if (outcome === 'error') {
+                      toast.error('Gagal menyalin tautan.');
+                    }
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md bg-[#14181c] hover:bg-[#1c2228] border border-white/[0.08] text-zinc-300 hover:text-white text-xs font-medium transition-colors"
+                >
+                  <ShareNetwork weight="regular" className="w-3.5 h-3.5 shrink-0" />
+                  <span>Bagikan</span>
+                </button>
+              </div>
             </div>
 
             {/* ── Col 2: Editorial Series Info ── */}

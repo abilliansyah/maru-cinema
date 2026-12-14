@@ -33,6 +33,7 @@ import {
 } from '@/lib/api';
 import { getMediaHref } from '@/lib/communityHelpers';
 import { useAuth } from '@/hooks/useAuth';
+import { useToast } from '@/hooks/useToast';
 
 const SCROLL_PX = 700;
 
@@ -249,6 +250,7 @@ function CommunityGridSkeleton() {
 export default function Home() {
   const router = useRouter();
   const { isAuthenticated } = useAuth();
+  const toast = useToast();
   const [continueWatching, setContinueWatching] = useState([]);
   const [popularThisYear, setPopularThisYear] = useState([]);
   const [heroSlides, setHeroSlides] = useState([]);
@@ -407,6 +409,7 @@ export default function Home() {
 
     try {
       await history.remove(item.media_type, item.media_slug);
+      toast.info('Dihapus dari Lanjutkan Menonton.');
     } catch {
       setContinueWatching((prev) => {
         const exists = prev.some(
@@ -419,6 +422,7 @@ export default function Home() {
         next.splice(insertAt, 0, item);
         return next;
       });
+      toast.error('Gagal menghapus dari riwayat.');
     } finally {
       removingKeysRef.current.delete(key);
     }

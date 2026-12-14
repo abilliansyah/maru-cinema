@@ -17,7 +17,9 @@ import Footer from '@/components/Footer';
 import { catalog, logs } from '@/lib/api';
 import { genreNameToSlug } from '@/lib/catalogFilters';
 import { resolveTrailerEmbed } from '@/lib/youtube';
+import { shareOrCopyLink } from '@/lib/shareLink';
 import { useAuth } from '@/hooks/useAuth';
+import { useToast } from '@/hooks/useToast';
 import { useWatchlist } from '@/hooks/useWatchlist';
 import MediaActionBar from '@/components/community/MediaActionBar';
 import CommunityReviewsSection from '@/components/community/CommunityReviewsSection';
@@ -80,6 +82,7 @@ export default function FilmDetailPage() {
   const params = useParams();
   const router = useRouter();
   const { isAuthenticated } = useAuth();
+  const toast = useToast();
   const { isInWatchlist, addToWatchlist, removeFromWatchlist } = useWatchlist();
 
   const [film, setFilm] = useState(null);
@@ -177,13 +180,16 @@ export default function FilmDetailPage() {
 
     try {
       setWatchlistLoading(true);
-      if (isInWatchlist(film.slug)) {
+      if (inWatchlist) {
         await removeFromWatchlist(film.slug);
+        toast.info('Dihapus dari Daftar.');
       } else {
         await addToWatchlist(film.slug);
+        toast.success('Ditambahkan ke Daftar.');
       }
     } catch (err) {
       console.error('Failed to toggle watchlist:', err);
+      toast.error('Gagal memperbarui Daftar.');
     } finally {
       setWatchlistLoading(false);
     }
@@ -333,15 +339,17 @@ export default function FilmDetailPage() {
                 </button>
 
                 <button
-                  onClick={() => {
-                    if (navigator.share) {
-                      navigator.share({
-                        title: film.title,
-                        text: film.synopsis,
-                        url: window.location.href,
-                      });
-                    } else if (navigator.clipboard) {
-                      navigator.clipboard.writeText(window.location.href).catch(() => {});
+                  type="button"
+                  onClick={async () => {
+                    const outcome = await shareOrCopyLink({
+                      title: film.title,
+                      text: film.synopsis,
+                      url: window.location.href,
+                    });
+                    if (outcome === 'copied') {
+                      toast.success('Tautan film berhasil disalin.');
+                    } else if (outcome === 'error') {
+                      toast.error('Gagal menyalin tautan.');
                     }
                   }}
                   className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md bg-[#14181c] hover:bg-[#1c2228] border border-white/[0.08] text-zinc-300 hover:text-white text-xs font-medium transition-colors"

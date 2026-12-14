@@ -10,6 +10,7 @@ import {
   X,
 } from '@phosphor-icons/react';
 import { lists } from '@/lib/api';
+import { useToast } from '@/hooks/useToast';
 
 export default function AddToListModal({
   isOpen,
@@ -29,6 +30,7 @@ export default function AddToListModal({
   const [newTitle, setNewTitle] = useState('');
   const [newIsPublic, setNewIsPublic] = useState(true);
   const [creating, setCreating] = useState(false);
+  const toast = useToast();
 
   useEffect(() => {
     if (!isOpen) return;
@@ -98,6 +100,12 @@ export default function AddToListModal({
             : item
         )
       );
+      const targetList = userLists.find((item) => item.id === listId);
+      toast.success(
+        targetList?.title
+          ? `Ditambahkan ke list "${targetList.title}".`
+          : 'Ditambahkan ke list.'
+      );
     } catch (err) {
       setError(err?.message || 'Gagal menambahkan ke list.');
     } finally {
@@ -134,6 +142,7 @@ export default function AddToListModal({
         ...prev,
       ]);
       setAddedMap((prev) => ({ ...prev, [created.id]: true }));
+      toast.success(`Ditambahkan ke list "${created.title}".`);
       setNewTitle('');
       setNewIsPublic(true);
     } catch (err) {

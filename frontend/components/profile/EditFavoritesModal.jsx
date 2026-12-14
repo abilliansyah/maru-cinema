@@ -20,6 +20,7 @@ import {
   series,
 } from '@/lib/api';
 import { moveFavoriteItem } from '@/lib/profileHelpers';
+import { useToast } from '@/hooks/useToast';
 
 const MAX_FAVORITES = 4;
 
@@ -47,6 +48,7 @@ export default function EditFavoritesModal({
   const [searchError, setSearchError] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const toast = useToast();
   const onCloseRef = useRef(onClose);
   const savingRef = useRef(saving);
 
@@ -183,6 +185,7 @@ export default function EditFavoritesModal({
       }));
       const saved = await profile.updateFavorites(payload);
       await onSaved?.(saved);
+      toast.success('4 Favorit berhasil diperbarui.');
       onClose?.();
     } catch (err) {
       setError(err?.message || 'Gagal menyimpan favorit. Silakan coba lagi.');

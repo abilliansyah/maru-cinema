@@ -11,6 +11,7 @@ import {
   X,
 } from '@phosphor-icons/react';
 import { logs } from '@/lib/api';
+import { useToast } from '@/hooks/useToast';
 import StarRating from './StarRating';
 
 function getTodayDateString() {
@@ -53,6 +54,7 @@ export default function LogReviewModal({
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState('');
+  const toast = useToast();
 
   useEffect(() => {
     if (!isOpen) return;
@@ -107,6 +109,7 @@ export default function LogReviewModal({
         watched_at: watchedAt || null,
       });
       await onSaved?.();
+      toast.success('Log & review berhasil disimpan.');
       onClose?.();
     } catch (err) {
       setError(err?.message || 'Gagal menyimpan log. Silakan coba lagi.');
@@ -127,6 +130,7 @@ export default function LogReviewModal({
       setError('');
       await logs.remove(mediaType, mediaSlug);
       await onSaved?.();
+      toast.info('Log berhasil dihapus.');
       onClose?.();
     } catch (err) {
       setError(err?.message || 'Gagal menghapus log. Silakan coba lagi.');

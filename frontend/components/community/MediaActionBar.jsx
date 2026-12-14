@@ -10,6 +10,7 @@ import {
 } from '@phosphor-icons/react';
 import { logs } from '@/lib/api';
 import { useAuth } from '@/hooks/useAuth';
+import { useToast } from '@/hooks/useToast';
 import StarRating from './StarRating';
 import LogReviewModal from './LogReviewModal';
 import AddToListModal from './AddToListModal';
@@ -37,6 +38,7 @@ export default function MediaActionBar({
 }) {
   const router = useRouter();
   const { isAuthenticated } = useAuth();
+  const toast = useToast();
 
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState('');
@@ -86,6 +88,7 @@ export default function MediaActionBar({
           contains_spoiler: Boolean(myLog?.contains_spoiler),
           watched_at: myLog?.watched_at || getTodayDateString(),
         });
+        toast.success('Ditandai sudah ditonton.');
       } else if (currentRating !== null || hasReview) {
         const confirmed = window.confirm(
           'Menghapus status ditonton juga akan menghapus rating & review-mu. Lanjutkan?'
@@ -95,6 +98,7 @@ export default function MediaActionBar({
           return;
         }
         await logs.remove(mediaType, mediaSlug);
+        toast.info('Status ditonton dihapus.');
       } else {
         await logs.upsert(mediaType, mediaSlug, {
           watched: false,
@@ -104,11 +108,14 @@ export default function MediaActionBar({
           contains_spoiler: false,
           watched_at: null,
         });
+        toast.info('Status ditonton dihapus.');
       }
 
       await onLogUpdated?.();
     } catch (err) {
-      setActionError(err?.message || 'Gagal memperbarui status ditonton.');
+      const msg = err?.message || 'Gagal memperbarui status ditonton.';
+      setActionError(msg);
+      toast.error(msg);
     } finally {
       setBusy(false);
     }
@@ -130,9 +137,17 @@ export default function MediaActionBar({
         watched_at: myLog?.watched_at || null,
       });
 
+      if (!isLiked) {
+        toast.success('Ditambahkan ke disukai.');
+      } else {
+        toast.info('Dihapus dari disukai.');
+      }
+
       await onLogUpdated?.();
     } catch (err) {
-      setActionError(err?.message || 'Gagal memperbarui status suka.');
+      const msg = err?.message || 'Gagal memperbarui status suka.';
+      setActionError(msg);
+      toast.error(msg);
     } finally {
       setBusy(false);
     }
@@ -158,9 +173,17 @@ export default function MediaActionBar({
             : myLog?.watched_at || null,
       });
 
+      if (nextRating !== null) {
+        toast.success(`Rating ${nextRating}★ disimpan.`);
+      } else {
+        toast.info('Rating dihapus.');
+      }
+
       await onLogUpdated?.();
     } catch (err) {
-      setActionError(err?.message || 'Gagal menyimpan rating.');
+      const msg = err?.message || 'Gagal menyimpan rating.';
+      setActionError(msg);
+      toast.error(msg);
     } finally {
       setBusy(false);
     }
