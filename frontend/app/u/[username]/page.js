@@ -7,6 +7,7 @@ import { useParams, useRouter } from 'next/navigation';
 import {
   ArrowLeft,
   CalendarBlank,
+  ChartBar,
   ChatText,
   Eye,
   FilmSlate,
@@ -22,6 +23,10 @@ import StarRating from '@/components/community/StarRating';
 import RatingHistogram from '@/components/community/RatingHistogram';
 import ReviewCard from '@/components/community/ReviewCard';
 import ListCollageCard from '@/components/community/ListCollageCard';
+import FavoritesShowcase from '@/components/profile/FavoritesShowcase';
+import EditFavoritesModal from '@/components/profile/EditFavoritesModal';
+import ProfileDiaryTab from '@/components/profile/ProfileDiaryTab';
+import ProfileStatsTab from '@/components/profile/ProfileStatsTab';
 import { useAuth } from '@/hooks/useAuth';
 import { logs, profile } from '@/lib/api';
 import {
@@ -32,8 +37,10 @@ import {
 
 const TABS = [
   { key: 'logs', label: 'Ditonton & Rating', icon: Eye },
+  { key: 'diary', label: 'Diary', icon: CalendarBlank },
   { key: 'reviews', label: 'Review', icon: ChatText },
   { key: 'lists', label: 'List', icon: ListBullets },
+  { key: 'stats', label: 'Statistik', icon: ChartBar },
 ];
 
 const LOG_FILTERS = [
@@ -421,6 +428,7 @@ export default function PublicUserProfilePage() {
   const [profileError, setProfileError] = useState('');
   const [profileRetry, setProfileRetry] = useState(0);
   const [isEditOpen, setIsEditOpen] = useState(false);
+  const [editFavoritesOpen, setEditFavoritesOpen] = useState(false);
 
   // Active tab & filters
   const [activeTab, setActiveTab] = useState('logs');
@@ -432,6 +440,13 @@ export default function PublicUserProfilePage() {
   const [logsLoading, setLogsLoading] = useState(true);
   const [logsError, setLogsError] = useState('');
 
+  const [diaryData, setDiaryData] = useState(null);
+  const [diaryLoading, setDiaryLoading] = useState(false);
+  const [diaryError, setDiaryError] = useState('');
+  const [diaryYear, setDiaryYear] = useState(0);
+  const [diaryLoadedKey, setDiaryLoadedKey] = useState('');
+  const [diaryRetry, setDiaryRetry] = useState(0);
+
   const [reviewItems, setReviewItems] = useState([]);
   const [reviewsLoading, setReviewsLoading] = useState(false);
   const [reviewsError, setReviewsError] = useState('');
@@ -440,6 +455,32 @@ export default function PublicUserProfilePage() {
   const [userLists, setUserLists] = useState([]);
   const [listsLoading, setListsLoading] = useState(false);
   const [listsError, setListsError] = useState('');
+
+  const [statsData, setStatsData] = useState(null);
+  const [statsLoading, setStatsLoading] = useState(false);
+  const [statsError, setStatsError] = useState('');
+  const [statsYear, setStatsYear] = useState(0);
+  const [statsLoadedKey, setStatsLoadedKey] = useState('');
+  const [statsRetry, setStatsRetry] = useState(0);
+
+  // Reset user-scoped state cleanly when switching /u/[username]
+  useEffect(() => {
+    setProfileData(null);
+    setIsEditOpen(false);
+    setEditFavoritesOpen(false);
+    setDiaryData(null);
+    setDiaryLoading(false);
+    setDiaryError('');
+    setDiaryYear(0);
+    setDiaryLoadedKey('');
+    setDiaryRetry(0);
+    setStatsData(null);
+    setStatsLoading(false);
+    setStatsError('');
+    setStatsYear(0);
+    setStatsLoadedKey('');
+    setStatsRetry(0);
+  }, [username]);
 
   // Load public profile
   useEffect(() => {
@@ -535,6 +576,100 @@ export default function PublicUserProfilePage() {
     };
   }, [profileData?.username, activeTab]);
 
+  // Load Tab 2: Diary (lazy-loaded when active or year changes)
+  useEffect(() => {
+    if (
+      activeTab !== 'diary' ||
+      !profileData?.username ||
+      profileData.username.toLowerCase() !== username.toLowerCase()
+    ) {
+      return;
+    }
+    const targetKey = `${profileData.username}:${diaryYear}`;
+    if (diaryLoadedKey === targetKey && !diaryError) return;
+
+    let active = true;
+    setDiaryLoading(true);
+    setDiaryError('');
+
+    profile
+      .getDiary(
+        profileData.username,
+        diaryYear > 0 ? { year: diaryYear } : {}
+      )
+      .then((data) => {
+        if (!active) return;
+        setDiaryData(data);
+        setDiaryLoadedKey(targetKey);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setDiaryError(err?.message || 'Gagal memuat diary tontonan.');
+      })
+      .finally(() => {
+        if (active) setDiaryLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [
+    profileData?.username,
+    username,
+    activeTab,
+    diaryYear,
+    diaryLoadedKey,
+    diaryError,
+    diaryRetry,
+  ]);
+
+  // Load Tab 5: Statistik (lazy-loaded when active or year changes)
+  useEffect(() => {
+    if (
+      activeTab !== 'stats' ||
+      !profileData?.username ||
+      profileData.username.toLowerCase() !== username.toLowerCase()
+    ) {
+      return;
+    }
+    const targetKey = `${profileData.username}:${statsYear}`;
+    if (statsLoadedKey === targetKey && !statsError) return;
+
+    let active = true;
+    setStatsLoading(true);
+    setStatsError('');
+
+    profile
+      .getStats(
+        profileData.username,
+        statsYear > 0 ? { year: statsYear } : {}
+      )
+      .then((data) => {
+        if (!active) return;
+        setStatsData(data);
+        setStatsLoadedKey(targetKey);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setStatsError(err?.message || 'Gagal memuat statistik tontonan.');
+      })
+      .finally(() => {
+        if (active) setStatsLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [
+    profileData?.username,
+    username,
+    activeTab,
+    statsYear,
+    statsLoadedKey,
+    statsError,
+    statsRetry,
+  ]);
+
   // Load Tab 3: List
   useEffect(() => {
     if (!profileData?.username || activeTab !== 'lists') return;
@@ -561,6 +696,100 @@ export default function PublicUserProfilePage() {
       active = false;
     };
   }, [profileData?.username, activeTab]);
+
+  // Load Tab 2: Diary (lazy-loaded when active or year changes)
+  useEffect(() => {
+    if (
+      activeTab !== 'diary' ||
+      !profileData?.username ||
+      profileData.username.toLowerCase() !== username.toLowerCase()
+    ) {
+      return;
+    }
+    const targetKey = `${profileData.username}:${diaryYear}`;
+    if (diaryLoadedKey === targetKey && !diaryError) return;
+
+    let active = true;
+    setDiaryLoading(true);
+    setDiaryError('');
+
+    profile
+      .getDiary(
+        profileData.username,
+        diaryYear > 0 ? { year: diaryYear } : {}
+      )
+      .then((data) => {
+        if (!active) return;
+        setDiaryData(data);
+        setDiaryLoadedKey(targetKey);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setDiaryError(err?.message || 'Gagal memuat diary tontonan.');
+      })
+      .finally(() => {
+        if (active) setDiaryLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [
+    profileData?.username,
+    username,
+    activeTab,
+    diaryYear,
+    diaryLoadedKey,
+    diaryError,
+    diaryRetry,
+  ]);
+
+  // Load Tab 5: Statistik (lazy-loaded when active or year changes)
+  useEffect(() => {
+    if (
+      activeTab !== 'stats' ||
+      !profileData?.username ||
+      profileData.username.toLowerCase() !== username.toLowerCase()
+    ) {
+      return;
+    }
+    const targetKey = `${profileData.username}:${statsYear}`;
+    if (statsLoadedKey === targetKey && !statsError) return;
+
+    let active = true;
+    setStatsLoading(true);
+    setStatsError('');
+
+    profile
+      .getStats(
+        profileData.username,
+        statsYear > 0 ? { year: statsYear } : {}
+      )
+      .then((data) => {
+        if (!active) return;
+        setStatsData(data);
+        setStatsLoadedKey(targetKey);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setStatsError(err?.message || 'Gagal memuat statistik tontonan.');
+      })
+      .finally(() => {
+        if (active) setStatsLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [
+    profileData?.username,
+    username,
+    activeTab,
+    statsYear,
+    statsLoadedKey,
+    statsError,
+    statsRetry,
+  ]);
 
   const isOwner = Boolean(
     isAuthenticated &&
@@ -794,6 +1023,13 @@ export default function PublicUserProfilePage() {
                 </div>
               </section>
 
+              {/* ── Top 4 Favorites Showcase ──────────────────────────────── */}
+              <FavoritesShowcase
+                favorites={profileData.favorites || []}
+                isOwner={isOwner}
+                onEdit={() => setEditFavoritesOpen(true)}
+              />
+
               {/* ── Tab Navigation ────────────────────────────────────────── */}
               <div
                 role="tablist"
@@ -991,7 +1227,23 @@ export default function PublicUserProfilePage() {
                 </section>
               )}
 
-              {/* ── Tab 2: Review ─────────────────────────────────────────── */}
+              {/* ── Tab 2: Diary ──────────────────────────────────────────── */}
+              {activeTab === 'diary' && (
+                <ProfileDiaryTab
+                  diary={diaryData}
+                  loading={diaryLoading}
+                  error={diaryError}
+                  year={diaryYear}
+                  onYearChange={setDiaryYear}
+                  onRetry={() => {
+                    setDiaryLoadedKey('');
+                    setDiaryError('');
+                    setDiaryRetry((n) => n + 1);
+                  }}
+                />
+              )}
+
+              {/* ── Tab 3: Review ─────────────────────────────────────────── */}
               {activeTab === 'reviews' && (
                 <section aria-label="Review pengguna" className="space-y-4">
                   {reviewsLoading ? (
@@ -1077,6 +1329,22 @@ export default function PublicUserProfilePage() {
                   )}
                 </section>
               )}
+
+              {/* ── Tab 5: Statistik ──────────────────────────────────────── */}
+              {activeTab === 'stats' && (
+                <ProfileStatsTab
+                  stats={statsData}
+                  loading={statsLoading}
+                  error={statsError}
+                  year={statsYear}
+                  onYearChange={setStatsYear}
+                  onRetry={() => {
+                    setStatsLoadedKey('');
+                    setStatsError('');
+                    setStatsRetry((n) => n + 1);
+                  }}
+                />
+              )}
             </div>
           )}
         </div>
@@ -1090,6 +1358,24 @@ export default function PublicUserProfilePage() {
         initialProfile={profileData}
         onSaved={handleProfileSaved}
       />
+
+      {isOwner && (
+        <EditFavoritesModal
+          isOpen={editFavoritesOpen}
+          onClose={() => setEditFavoritesOpen(false)}
+          initialFavorites={profileData.favorites || []}
+          onSaved={(nextFavs) =>
+            setProfileData((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    favorites: Array.isArray(nextFavs) ? nextFavs : [],
+                  }
+                : prev
+            )
+          }
+        />
+      )}
     </div>
   );
 }
