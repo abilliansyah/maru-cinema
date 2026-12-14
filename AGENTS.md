@@ -39,14 +39,14 @@ internal/
 migrations/                 # SQL schema & index migrations (000001..0016)
 frontend/
   app/                      # Next.js App Router pages & server API routes (/api/featured, /api/tmdb, /api/tmdb-status)
-  components/               # Navbar, HeroSection, FilmCard, SeriesCard, FilmRow, SeriesRow, ContinueWatchingRow, FilmGrid, CatalogFilterBar, EmailVerificationBanner, Footer
+  components/               # Navbar, HeroSection, FilmCard, SeriesCard, FilmRow, SeriesRow, ContinueWatchingRow, FilmGrid, CatalogFilterBar, EmailVerificationBanner, ToastViewport, Footer
   components/detail/        # CastCarousel, TrailerModal, RelatedMediaRow, AutoNextOverlay
   components/community/     # StarRating, RatingHistogram, ReviewCard, ListCollageCard, MediaActionBar, modals, CommunityReviewsSection
   components/profile/       # FavoritesShowcase, EditFavoritesModal, ProfileDiaryTab, ProfileStatsTab
   components/settings/      # Account & security management panels (/pengaturan)
   components/admin/         # CatalogSyncPanel, IDLIXImportPanel
-  hooks/                    # useAuth (hydrates GET /auth/me), useWatchlist
-  lib/                      # api.js (Go API client), tmdb.js (server-only!), youtube.js, catalogFilters.js, communityHelpers.js, profileHelpers.js, seriesPlayback.js
+  hooks/                    # useAuth (hydrates GET /auth/me), useWatchlist, useToast
+  lib/                      # api.js (Go API client), tmdb.js (server-only!), youtube.js, catalogFilters.js, communityHelpers.js, profileHelpers.js, seriesPlayback.js, searchHistory.js, shareLink.js
   lib/__tests__/            # Node test runner unit tests (*.test.mjs)
 docs/superpowers/           # Design specs & implementation plans
 ```
