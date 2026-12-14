@@ -4,12 +4,19 @@ import { useState, useEffect, useRef } from 'react';
 import {
   MagnifyingGlass, List, ListBullets, X, FilmSlate,
   User, UserCircle, SignOut, BookmarkSimple, Television, CaretDown,
-  Star, ArrowRight, GearSix,
+  Star, ArrowRight, GearSix, ClockCounterClockwise,
 } from '@phosphor-icons/react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
 import { catalog, series as seriesApi, mergeSearchResults } from '@/lib/api';
+import {
+  addRecentSearch,
+  loadRecentSearches,
+  removeRecentSearch,
+  saveRecentSearches,
+  shouldIgnoreGlobalShortcut,
+} from '@/lib/searchHistory';
 import EmailVerificationBanner from '@/components/EmailVerificationBanner';
 import MaruLogo from '@/components/MaruLogo';
 
@@ -51,9 +58,44 @@ export default function Navbar() {
   const [searchQuery,    setSearchQuery]    = useState('');
   const [scrolled,       setScrolled]       = useState(false);
   const searchContainerRef = useRef(null);
+  const searchInputRef = useRef(null);
 
   const [searchResults, setSearchResults] = useState([]);
   const [searchLoading, setSearchLoading] = useState(false);
+  const [recentSearches, setRecentSearches] = useState([]);
+  const [activeIndex, setActiveIndex] = useState(-1);
+
+  useEffect(() => {
+    setRecentSearches(loadRecentSearches());
+  }, []);
+
+  useEffect(() => {
+    const onGlobalKeyDown = (e) => {
+      const isCtrlK = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k';
+      const isSlash = e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey;
+      if (!isCtrlK && !isSlash) return;
+      if (isSlash && shouldIgnoreGlobalShortcut(e.target)) return;
+
+      e.preventDefault();
+      setIsSearchOpen(true);
+      if (searchInputRef.current) {
+        searchInputRef.current.focus();
+        searchInputRef.current.select?.();
+      }
+    };
+    window.addEventListener('keydown', onGlobalKeyDown);
+    return () => window.removeEventListener('keydown', onGlobalKeyDown);
+  }, []);
+
+  useEffect(() => {
+    setActiveIndex(-1);
+  }, [searchQuery, isSearchOpen]);
+
+  useEffect(() => {
+    if (isSearchOpen) {
+      searchInputRef.current?.focus();
+    }
+  }, [isSearchOpen]);
 
   useEffect(() => {
     const q = searchQuery.trim();
@@ -113,8 +155,35 @@ export default function Navbar() {
     )
   );
 
+  const recordRecentSearch = (term) => {
+    setRecentSearches((prev) => {
+      const next = addRecentSearch(prev, term);
+      saveRecentSearches(next);
+      return next;
+    });
+  };
+
+  const handleRemoveRecentSearch = (term) => {
+    setRecentSearches((prev) => {
+      const next = removeRecentSearch(prev, term);
+      saveRecentSearches(next);
+      return next;
+    });
+  };
+
+  const handleClearRecentSearches = () => {
+    setRecentSearches([]);
+    saveRecentSearches([]);
+    setActiveIndex(-1);
+  };
+
+  const visibleResults = searchResults.slice(0, 6);
+  const isShowingLiveResults = searchQuery.trim().length >= 2;
+  const isShowingRecent = !isShowingLiveResults && recentSearches.length > 0;
+
   const handleApplyPrediction = (title) => {
-    setSearchQuery(title);
+    recordRecentSearch(title);
+    setSearchQuery('');
     router.push(`/search?q=${encodeURIComponent(title)}`);
     setIsSearchOpen(false);
   };
@@ -123,8 +192,45 @@ export default function Navbar() {
     if ((e.key === 'Tab' || e.key === 'ArrowRight') && predictedTitle) {
       e.preventDefault();
       setSearchQuery(predictedTitle);
-    } else if (e.key === 'Escape') {
+      return;
+    }
+    if (e.key === 'Escape') {
       setIsSearchOpen(false);
+      return;
+    }
+
+    const activeListLength = isShowingLiveResults
+      ? visibleResults.length
+      : isShowingRecent
+      ? recentSearches.length
+      : 0;
+
+    if (e.key === 'ArrowDown' && activeListLength > 0) {
+      e.preventDefault();
+      setActiveIndex((prev) => (prev + 1) % activeListLength);
+      return;
+    }
+    if (e.key === 'ArrowUp' && activeListLength > 0) {
+      e.preventDefault();
+      setActiveIndex((prev) => (prev <= 0 ? activeListLength - 1 : prev - 1));
+      return;
+    }
+    if (e.key === 'Enter' && activeIndex >= 0 && activeListLength > 0) {
+      e.preventDefault();
+      if (isShowingLiveResults) {
+        const picked = visibleResults[activeIndex];
+        if (picked) {
+          recordRecentSearch(picked.title);
+          setIsSearchOpen(false);
+          setSearchQuery('');
+          router.push(picked.type === 'series' ? `/series/${picked.slug}` : `/film/${picked.slug}`);
+        }
+      } else if (isShowingRecent) {
+        const pickedTerm = recentSearches[activeIndex];
+        if (pickedTerm) {
+          handleApplyPrediction(pickedTerm);
+        }
+      }
     }
   };
 
@@ -156,8 +262,10 @@ export default function Navbar() {
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
-    if (!searchQuery.trim()) return;
-    router.push(`/search?q=${encodeURIComponent(searchQuery)}`);
+    const trimmed = searchQuery.trim();
+    if (!trimmed) return;
+    recordRecentSearch(trimmed);
+    router.push(`/search?q=${encodeURIComponent(trimmed)}`);
     setIsSearchOpen(false);
     setSearchQuery('');
   };
@@ -241,12 +349,14 @@ export default function Navbar() {
                     )}
 
                     <input
+                      ref={searchInputRef}
                       autoFocus
                       type="text"
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                       onKeyDown={handleKeyDown}
                       placeholder="Cari film, serial (mis: ince)..."
+                      aria-label="Cari film dan serial"
                       className="w-56 sm:w-80 md:w-96 pl-9 pr-8 py-2 bg-transparent rounded-md text-sm text-white placeholder-zinc-500 focus:outline-none relative z-10"
                     />
 
@@ -273,13 +383,59 @@ export default function Navbar() {
                   </button>
                 </form>
 
+                {/* Dropdown: Recent Searches when query < 2 chars */}
+                {isShowingRecent && (
+                  <div className="absolute top-full mt-2 right-0 w-[calc(100vw-32px)] sm:w-[420px] max-w-[460px] bg-[#14181c] border border-white/[0.12] rounded-xl overflow-hidden shadow-2xl shadow-black/90 z-50">
+                    <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-white/[0.08]">
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                        <ClockCounterClockwise weight="bold" className="w-3.5 h-3.5 text-[#e11d48]" aria-hidden="true" />
+                        Pencarian Terakhir
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleClearRecentSearches}
+                        className="text-[11px] font-medium text-zinc-400 hover:text-white transition-colors"
+                      >
+                        Hapus semua
+                      </button>
+                    </div>
+                    <div className="max-h-64 overflow-y-auto divide-y divide-white/[0.05]">
+                      {recentSearches.map((term, idx) => (
+                        <div
+                          key={term}
+                          className={`flex items-center justify-between gap-2 px-3.5 py-2 transition-colors ${
+                            idx === activeIndex ? 'bg-white/[0.08]' : 'hover:bg-white/[0.05]'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => handleApplyPrediction(term)}
+                            className="flex-1 text-left flex items-center gap-2.5 min-w-0 text-sm text-zinc-200 hover:text-white"
+                          >
+                            <MagnifyingGlass className="w-3.5 h-3.5 text-zinc-500 shrink-0" aria-hidden="true" />
+                            <span className="truncate">{term}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveRecentSearch(term)}
+                            aria-label={`Hapus ${term} dari riwayat pencarian`}
+                            className="p-1 rounded text-zinc-500 hover:text-white transition-colors shrink-0"
+                          >
+                            <X weight="bold" className="w-3 h-3" aria-hidden="true" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 {/* Dropdown with Predictive Autocomplete & Live Results */}
-                {searchQuery.trim().length >= 2 && (
-                  <div className="absolute top-full mt-2 right-0 w-[calc(100vw-32px)] sm:w-[420px] max-w-[460px] bg-[#0c0d12]/[0.96] border border-white/[0.12] rounded-2xl overflow-hidden shadow-2xl shadow-black/90 backdrop-blur-xl z-50 animate-in fade-in slide-in-from-top-2 duration-150">
+                {isShowingLiveResults && (
+                  <div className="absolute top-full mt-2 right-0 w-[calc(100vw-32px)] sm:w-[420px] max-w-[460px] bg-[#14181c] border border-white/[0.12] rounded-xl overflow-hidden shadow-2xl shadow-black/90 z-50">
                     
                     {/* Header: Prediksi kata pencarian selanjutnya */}
                     {predictedTitle && (
-                      <div className="p-2.5 bg-gradient-to-r from-rose-950/40 via-zinc-900/60 to-transparent border-b border-white/[0.08]">
+                      <div className="p-2.5 bg-white/[0.03] border-b border-white/[0.08]">
                         <div className="flex items-center justify-between px-2 mb-1">
                           <span className="text-[11px] font-bold text-rose-400 uppercase tracking-wider">
                             Prediksi Selanjutnya
@@ -330,18 +486,24 @@ export default function Navbar() {
                           <div className="w-4 h-4 border-2 border-rose-500 border-t-transparent rounded-full animate-spin" />
                           Mencari film &amp; serial...
                         </div>
-                      ) : searchResults.length > 0 ? (
-                        searchResults.slice(0, 6).map((f) => (
+                      ) : visibleResults.length > 0 ? (
+                        visibleResults.map((f, idx) => (
                           <Link
                             key={`${f.type || 'film'}-${f.slug}`}
                             href={f.type === 'series' ? `/series/${f.slug}` : `/film/${f.slug}`}
-                            onClick={() => { setIsSearchOpen(false); setSearchQuery(''); }}
-                            className="flex items-center gap-3 px-3.5 py-2.5 hover:bg-white/[0.07] transition-colors group"
+                            onClick={() => {
+                              recordRecentSearch(f.title);
+                              setIsSearchOpen(false);
+                              setSearchQuery('');
+                            }}
+                            className={`flex items-center gap-3 px-3.5 py-2.5 transition-colors group ${
+                              idx === activeIndex ? 'bg-white/[0.08]' : 'hover:bg-white/[0.06]'
+                            }`}
                           >
-                            <div className="w-9 h-12 rounded-lg bg-zinc-800 overflow-hidden flex-shrink-0 border border-white/[0.08] relative aspect-[2/3]">
+                            <div className="w-9 h-12 rounded-md bg-zinc-800 overflow-hidden flex-shrink-0 border border-white/[0.08] relative aspect-[2/3]">
                               {f.poster_url && (
                                 /* eslint-disable-next-line @next/next/no-img-element */
-                                <img src={f.poster_url} alt={f.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200" />
+                                <img src={f.poster_url} alt={f.title} className="w-full h-full object-cover" />
                               )}
                             </div>
                             <div className="min-w-0 flex-1">
@@ -387,13 +549,28 @@ export default function Navbar() {
                 )}
               </div>
             ) : (
-              <button
-                onClick={() => setIsSearchOpen(true)}
-                className="p-2 text-slate-300 hover:text-white transition-colors duration-150"
-                aria-label="Buka pencarian"
-              >
-                <MagnifyingGlass weight="bold" className="w-5 h-5" />
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => setIsSearchOpen(true)}
+                  className="hidden sm:inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/[0.06] hover:bg-white/[0.1] border border-white/[0.08] text-xs text-zinc-300 hover:text-white transition-colors"
+                  aria-label="Buka pencarian (tekan / atau Ctrl+K)"
+                >
+                  <MagnifyingGlass weight="bold" className="w-3.5 h-3.5 text-zinc-400" aria-hidden="true" />
+                  <span>Cari...</span>
+                  <kbd className="px-1.5 py-0.5 text-[10px] font-mono rounded bg-black/50 border border-white/[0.12] text-zinc-400">
+                    /
+                  </kbd>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsSearchOpen(true)}
+                  className="sm:hidden p-2 text-slate-300 hover:text-white transition-colors duration-150"
+                  aria-label="Buka pencarian"
+                >
+                  <MagnifyingGlass weight="bold" className="w-5 h-5" />
+                </button>
+              </>
             )}
 
             {/* User menu / Profil */}
