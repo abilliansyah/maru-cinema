@@ -576,100 +576,6 @@ export default function PublicUserProfilePage() {
     };
   }, [profileData?.username, activeTab]);
 
-  // Load Tab 2: Diary (lazy-loaded when active or year changes)
-  useEffect(() => {
-    if (
-      activeTab !== 'diary' ||
-      !profileData?.username ||
-      profileData.username.toLowerCase() !== username.toLowerCase()
-    ) {
-      return;
-    }
-    const targetKey = `${profileData.username}:${diaryYear}`;
-    if (diaryLoadedKey === targetKey && !diaryError) return;
-
-    let active = true;
-    setDiaryLoading(true);
-    setDiaryError('');
-
-    profile
-      .getDiary(
-        profileData.username,
-        diaryYear > 0 ? { year: diaryYear } : {}
-      )
-      .then((data) => {
-        if (!active) return;
-        setDiaryData(data);
-        setDiaryLoadedKey(targetKey);
-      })
-      .catch((err) => {
-        if (!active) return;
-        setDiaryError(err?.message || 'Gagal memuat diary tontonan.');
-      })
-      .finally(() => {
-        if (active) setDiaryLoading(false);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [
-    profileData?.username,
-    username,
-    activeTab,
-    diaryYear,
-    diaryLoadedKey,
-    diaryError,
-    diaryRetry,
-  ]);
-
-  // Load Tab 5: Statistik (lazy-loaded when active or year changes)
-  useEffect(() => {
-    if (
-      activeTab !== 'stats' ||
-      !profileData?.username ||
-      profileData.username.toLowerCase() !== username.toLowerCase()
-    ) {
-      return;
-    }
-    const targetKey = `${profileData.username}:${statsYear}`;
-    if (statsLoadedKey === targetKey && !statsError) return;
-
-    let active = true;
-    setStatsLoading(true);
-    setStatsError('');
-
-    profile
-      .getStats(
-        profileData.username,
-        statsYear > 0 ? { year: statsYear } : {}
-      )
-      .then((data) => {
-        if (!active) return;
-        setStatsData(data);
-        setStatsLoadedKey(targetKey);
-      })
-      .catch((err) => {
-        if (!active) return;
-        setStatsError(err?.message || 'Gagal memuat statistik tontonan.');
-      })
-      .finally(() => {
-        if (active) setStatsLoading(false);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [
-    profileData?.username,
-    username,
-    activeTab,
-    statsYear,
-    statsLoadedKey,
-    statsError,
-    statsRetry,
-  ]);
-
   // Load Tab 3: List
   useEffect(() => {
     if (!profileData?.username || activeTab !== 'lists') return;
@@ -707,7 +613,7 @@ export default function PublicUserProfilePage() {
       return;
     }
     const targetKey = `${profileData.username}:${diaryYear}`;
-    if (diaryLoadedKey === targetKey && !diaryError) return;
+    if (diaryLoadedKey === targetKey) return;
 
     let active = true;
     setDiaryLoading(true);
@@ -740,7 +646,6 @@ export default function PublicUserProfilePage() {
     activeTab,
     diaryYear,
     diaryLoadedKey,
-    diaryError,
     diaryRetry,
   ]);
 
@@ -754,7 +659,7 @@ export default function PublicUserProfilePage() {
       return;
     }
     const targetKey = `${profileData.username}:${statsYear}`;
-    if (statsLoadedKey === targetKey && !statsError) return;
+    if (statsLoadedKey === targetKey) return;
 
     let active = true;
     setStatsLoading(true);
@@ -787,7 +692,6 @@ export default function PublicUserProfilePage() {
     activeTab,
     statsYear,
     statsLoadedKey,
-    statsError,
     statsRetry,
   ]);
 
@@ -1234,7 +1138,10 @@ export default function PublicUserProfilePage() {
                   loading={diaryLoading}
                   error={diaryError}
                   year={diaryYear}
-                  onYearChange={setDiaryYear}
+                  onYearChange={(nextYear) => {
+                    setDiaryError('');
+                    setDiaryYear(nextYear);
+                  }}
                   onRetry={() => {
                     setDiaryLoadedKey('');
                     setDiaryError('');
@@ -1337,7 +1244,10 @@ export default function PublicUserProfilePage() {
                   loading={statsLoading}
                   error={statsError}
                   year={statsYear}
-                  onYearChange={setStatsYear}
+                  onYearChange={(nextYear) => {
+                    setStatsError('');
+                    setStatsYear(nextYear);
+                  }}
                   onRetry={() => {
                     setStatsLoadedKey('');
                     setStatsError('');
