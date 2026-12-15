@@ -11,7 +11,8 @@ RUN go mod download
 
 COPY . .
 
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags="-w -s" -o /app/maru-api ./cmd/api
+RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o /app/maru-api ./cmd/api && \
+    CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o /app/maru-migrate ./cmd/migrate
 
 # Final minimal production stage
 FROM alpine:3.20
@@ -22,6 +23,8 @@ RUN apk --no-cache add ca-certificates tzdata && \
 WORKDIR /home/maru
 
 COPY --from=builder /app/maru-api /home/maru/maru-api
+COPY --from=builder /app/maru-migrate /home/maru/maru-migrate
+COPY --from=builder /app/migrations /home/maru/migrations
 
 USER maru
 

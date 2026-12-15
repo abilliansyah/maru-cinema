@@ -12,12 +12,27 @@ services:
       - "3306:3306"
     volumes:
       - mysql_data:/var/lib/mysql
-      - ./migrations/000001_init_schema.up.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${MYSQL_ROOT_PASSWORD:-rootpassword}"]
       interval: 10s
       timeout: 5s
       retries: 5
+    networks:
+      - maru-network
+
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: maru-migrate
+    entrypoint: ["/home/maru/maru-migrate"]
+    restart: "no"
+    environment:
+      MYSQL_DSN: "${MYSQL_USER:-maru}:${MYSQL_PASSWORD:-marupassword}@tcp(mysql:3306)/${MYSQL_DATABASE:-film_db}?parseTime=true&charset=utf8mb4"
+      ADMIN_KEY: "${ADMIN_KEY:?ADMIN_KEY is required}"
+    depends_on:
+      mysql:
+        condition: service_healthy
     networks:
       - maru-network
 
@@ -41,9 +56,17 @@ services:
       MAIL_FROM: "${MAIL_FROM:-MARU Cinema <no-reply@maru.local>}"
       APP_BASE_URL: "${APP_BASE_URL:-http://localhost:3000}"
       COOKIE_SECURE: "${COOKIE_SECURE:-false}"
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
     depends_on:
       mysql:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
       mailpit:
         condition: service_started
     networks:
@@ -71,8 +94,10 @@ services:
       - "3000:3000"
     environment:
       API_BASE_URL: "http://backend:8080"
+      TMDB_API_KEYS: "${TMDB_API_KEYS:-}"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     networks:
       - maru-network
 
