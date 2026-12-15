@@ -40,3 +40,5 @@ Thumbs.db
 .worktrees/
 .superpowers/
 scratch/
+.agents/
+skills/
