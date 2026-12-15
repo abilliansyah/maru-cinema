@@ -1,6 +1,6 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { APIError, auth, account, catalog, series, watchlist, history, profile, mergeSearchResults } from '../api.js';
+import { APIError, auth, account, catalog, series, watchlist, history, profile, nobar, mergeSearchResults } from '../api.js';
 
 describe('APIError', () => {
   it('creates an APIError instance with status and data', () => {
@@ -771,5 +771,125 @@ describe('profile API (favorites, diary, stats)', () => {
 
     assert.equal(calls[0], '/api/users/andi%20pratama/stats');
     assert.equal(calls[1], '/api/users/andi%20pratama/stats?year=2025');
+  });
+});
+
+describe('nobar API', () => {
+  let originalFetch;
+
+  beforeEach(() => {
+    originalFetch = global.fetch;
+  });
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+  });
+
+  it('nobar.createRoom sends POST /api/nobar/rooms with media payload', async () => {
+    const calls = [];
+    global.fetch = async (url, options) => {
+      calls.push({ url, options });
+      return {
+        ok: true,
+        status: 201,
+        headers: { get: (n) => (n.toLowerCase() === 'content-type' ? 'application/json' : null) },
+        json: async () => ({ code: 'AB3K9Z' }),
+      };
+    };
+
+    const filmRes = await nobar.createRoom({ media_type: 'film', media_slug: 'dune-2021' });
+    const seriesRes = await nobar.createRoom({
+      media_type: 'series',
+      media_slug: 'dark-2017',
+      season_number: 2,
+      episode_number: 3,
+    });
+
+    assert.equal(filmRes.code, 'AB3K9Z');
+    assert.equal(seriesRes.code, 'AB3K9Z');
+    assert.equal(calls[0].url, '/api/nobar/rooms');
+    assert.equal(calls[0].options.method, 'POST');
+    assert.equal(calls[0].options.credentials, 'include');
+    assert.deepEqual(JSON.parse(calls[0].options.body), {
+      media_type: 'film',
+      media_slug: 'dune-2021',
+      season_number: 0,
+      episode_number: 0,
+    });
+    assert.deepEqual(JSON.parse(calls[1].options.body), {
+      media_type: 'series',
+      media_slug: 'dark-2017',
+      season_number: 2,
+      episode_number: 3,
+    });
+  });
+
+  it('nobar.getRoom sends GET /api/nobar/rooms/{code}', async () => {
+    let calledUrl;
+    global.fetch = async (url) => {
+      calledUrl = url;
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: (n) => (n.toLowerCase() === 'content-type' ? 'application/json' : null) },
+        json: async () => ({ code: 'AB3K9Z', state: { is_playing: false } }),
+      };
+    };
+
+    const res = await nobar.getRoom('AB3K 9Z');
+    assert.equal(calledUrl, '/api/nobar/rooms/AB3K%209Z');
+    assert.equal(res.code, 'AB3K9Z');
+  });
+
+  it('nobar.control sends POST /api/nobar/rooms/{code}/control', async () => {
+    let calledUrl;
+    let calledOptions;
+    global.fetch = async (url, options) => {
+      calledUrl = url;
+      calledOptions = options;
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: (n) => (n.toLowerCase() === 'content-type' ? 'application/json' : null) },
+        json: async () => ({ is_playing: true, position_sec: 42.5 }),
+      };
+    };
+
+    const res = await nobar.control('AB3K9Z', { action: 'seek', position_sec: 42.5 });
+    assert.equal(calledUrl, '/api/nobar/rooms/AB3K9Z/control');
+    assert.equal(calledOptions.method, 'POST');
+    assert.deepEqual(JSON.parse(calledOptions.body), {
+      action: 'seek',
+      position_sec: 42.5,
+      season_number: 0,
+      episode_number: 0,
+    });
+    assert.equal(res.position_sec, 42.5);
+  });
+
+  it('nobar.sendChat sends POST /api/nobar/rooms/{code}/chat with { text }', async () => {
+    let calledUrl;
+    let calledOptions;
+    global.fetch = async (url, options) => {
+      calledUrl = url;
+      calledOptions = options;
+      return {
+        ok: true,
+        status: 201,
+        headers: { get: (n) => (n.toLowerCase() === 'content-type' ? 'application/json' : null) },
+        json: async () => ({ id: '1', text: 'Halo!' }),
+      };
+    };
+
+    const res = await nobar.sendChat('AB3K9Z', 'Halo!');
+    assert.equal(calledUrl, '/api/nobar/rooms/AB3K9Z/chat');
+    assert.equal(calledOptions.method, 'POST');
+    assert.deepEqual(JSON.parse(calledOptions.body), { text: 'Halo!' });
+    assert.equal(res.text, 'Halo!');
+  });
+
+  it('nobar.eventsUrl returns /api/nobar/rooms/{code}/events', () => {
+    assert.equal(nobar.eventsUrl('AB3K9Z'), '/api/nobar/rooms/AB3K9Z/events');
+    assert.equal(nobar.eventsUrl('ab 12'), '/api/nobar/rooms/ab%2012/events');
   });
 });
