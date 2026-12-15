@@ -4,6 +4,8 @@
  * or expiration (401), automatically rotates to the next backup key without downtime.
  */
 
+import { extractPersonCredits, extractCollectionParts } from './exploreHelpers.js';
+
 const TMDB_BASE_URL = 'https://api.themoviedb.org/3';
 export const TMDB_IMAGE_BASE_URL = 'https://image.tmdb.org/t/p';
 
@@ -401,6 +403,86 @@ export async function searchMedia({ query, type = 'movie', year }) {
   if (year && type === 'tv') params.first_air_date_year = year;
 
   return fetchTMDB(`/search/${type}`, params, { next: { revalidate: 86400 } });
+}
+
+function parsePositiveInt(value) {
+  if (value == null || typeof value === 'boolean') return null;
+  const str = String(value).trim();
+  if (!str) return null;
+  const num = Number(str);
+  return Number.isInteger(num) && num > 0 ? num : null;
+}
+
+/**
+ * Fetch TMDB person profile and normalized combined credits for Explore view.
+ */
+export async function getPersonExploreData(personId, queryName, roleFilter = 'all') {
+  let resolvedId = parsePositiveInt(personId);
+  const trimmedName = typeof queryName === 'string' ? queryName.trim() : '';
+
+  if (!resolvedId) {
+    if (!trimmedName) return null;
+    const searchData = await fetchTMDB(
+      '/search/person',
+      {
+        query: trimmedName,
+        include_adult: 'false',
+        language: 'en-US',
+      },
+      { next: { revalidate: 86400 } }
+    );
+    resolvedId = parsePositiveInt(searchData?.results?.[0]?.id);
+    if (!resolvedId) return null;
+  }
+
+  const person = await fetchTMDB(
+    `/person/${resolvedId}`,
+    {
+      append_to_response: 'combined_credits',
+      language: 'en-US',
+    },
+    { next: { revalidate: 86400 } }
+  );
+
+  if (!person || !person.id) return null;
+
+  return {
+    kind: 'person',
+    id: person.id,
+    title: person.name || trimmedName || '',
+    subtitle: roleFilter === 'crew' ? 'Sutradara & Kreator' : 'Pemeran',
+    biography: person.biography || '',
+    imageUrl: person.profile_path ? `${TMDB_IMAGE_BASE_URL}/w500${person.profile_path}` : null,
+    backdropUrl: null,
+    items: extractPersonCredits(person, roleFilter, 24),
+  };
+}
+
+/**
+ * Fetch TMDB collection metadata and chronologically sorted film parts for Explore view.
+ */
+export async function getCollectionExploreData(collectionId) {
+  const resolvedId = parsePositiveInt(collectionId);
+  if (!resolvedId) return null;
+
+  const col = await fetchTMDB(
+    `/collection/${resolvedId}`,
+    { language: 'en-US' },
+    { next: { revalidate: 86400 } }
+  );
+
+  if (!col || !col.id) return null;
+
+  return {
+    kind: 'collection',
+    id: col.id,
+    title: col.name || '',
+    subtitle: 'Koleksi Franchise',
+    biography: col.overview || '',
+    imageUrl: col.poster_path ? `${TMDB_IMAGE_BASE_URL}/w500${col.poster_path}` : null,
+    backdropUrl: col.backdrop_path ? `${TMDB_IMAGE_BASE_URL}/original${col.backdrop_path}` : null,
+    items: extractCollectionParts(col),
+  };
 }
 
 /**
