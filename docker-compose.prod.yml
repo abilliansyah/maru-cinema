@@ -1,0 +1,53 @@
+services:
+  mysql:
+    ports: !reset []
+
+  backend:
+    ports: !reset []
+    environment:
+      COOKIE_SECURE: "${COOKIE_SECURE:-true}"
+      SMTP_HOST: "${SMTP_HOST:?SMTP_HOST is required in production}"
+      SMTP_PORT: "${SMTP_PORT:-587}"
+      SMTP_USER: "${SMTP_USER:?SMTP_USER is required in production}"
+      SMTP_PASS: "${SMTP_PASS:?SMTP_PASS is required in production}"
+      MAIL_FROM: "${MAIL_FROM:?MAIL_FROM is required in production}"
+      ALLOWED_ORIGINS: "${ALLOWED_ORIGINS:?ALLOWED_ORIGINS is required in production}"
+      APP_BASE_URL: "${APP_BASE_URL:?APP_BASE_URL is required in production}"
+
+  mailpit:
+    ports: !reset []
+    entrypoint: ["sh", "-c", "exit 0"]
+    restart: "no"
+
+  frontend:
+    ports: !reset []
+    environment:
+      NODE_ENV: "production"
+      API_BASE_URL: "http://backend:8080"
+      TMDB_API_KEYS: "${TMDB_API_KEYS:?TMDB_API_KEYS is required in production}"
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: maru-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      SITE_ADDRESS: "${SITE_ADDRESS:-:80}"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      frontend:
+        condition: service_started
+    networks:
+      - maru-network
+
+volumes:
+  caddy_data:
+    driver: local
+  caddy_config:
+    driver: local

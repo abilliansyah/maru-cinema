@@ -1,0 +1,17 @@
+{$SITE_ADDRESS::80} {
+	# SSE Nobar: matikan buffering agar event sync dan chat langsung terkirim real-time
+	@nobar_sse path /api/nobar/rooms/*/events
+	handle @nobar_sse {
+		reverse_proxy frontend:3000 {
+			flush_interval -1
+			transport http {
+				read_timeout 0
+			}
+		}
+	}
+
+	handle {
+		encode zstd gzip
+		reverse_proxy frontend:3000
+	}
+}

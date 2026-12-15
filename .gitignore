@@ -5,6 +5,7 @@
 *.local
 .env.local
 !.env.example
+!.env.prod.example
 !frontend/.env.example
 
 # Go build artifacts
