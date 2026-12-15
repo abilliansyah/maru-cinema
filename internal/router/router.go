@@ -5,6 +5,7 @@ package router
 import (
 	"context"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -31,6 +32,7 @@ type Deps struct {
 	Profile        *handler.ProfileHandler
 	Log            *handler.LogHandler
 	List           *handler.ListHandler
+	Nobar          *handler.NobarHandler
 	Admin          *handler.AdminHandler
 	AdminKey       string
 	DB             DBPinger
@@ -51,7 +53,17 @@ func New(deps Deps) http.Handler {
 	r.Use(middleware.SecurityHeaders)
 	r.Use(cors(deps.AllowedOrigins))
 	r.Use(middleware.RequireSameOrigin(deps.AllowedOrigins))
-	r.Use(chimiddleware.Compress(5))
+	compress := chimiddleware.Compress(5)
+	r.Use(func(next http.Handler) http.Handler {
+		compressed := compress(next)
+		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			if strings.HasSuffix(req.URL.Path, "/events") || strings.Contains(req.Header.Get("Accept"), "text/event-stream") {
+				next.ServeHTTP(w, req)
+				return
+			}
+			compressed.ServeHTTP(w, req)
+		})
+	})
 
 	r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -149,6 +161,9 @@ func New(deps Deps) http.Handler {
 		}
 		if deps.List != nil {
 			deps.List.ProtectedRoutes(protected)
+		}
+		if deps.Nobar != nil {
+			deps.Nobar.Routes(protected)
 		}
 	})
 
