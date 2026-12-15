@@ -97,6 +97,7 @@ func run() error {
 	profileSvc := service.NewProfileService(users, films, seriesRepo)
 	logSvc := service.NewLogService(logStore, films, seriesRepo, users)
 	listSvc := service.NewListService(listStore, films, seriesRepo, users)
+	nobarSvc := service.NewNobarService(films, seriesRepo, users, clock)
 
 	// 6. Build HTTP handlers
 	authHandler := handler.NewAuthHandler(authSvc, accountSvc, cfg.CookieSecure)
@@ -109,11 +110,13 @@ func run() error {
 	profileHandler := handler.NewProfileHandler(profileSvc)
 	logHandler := handler.NewLogHandler(logSvc)
 	listHandler := handler.NewListHandler(listSvc)
+	nobarHandler := handler.NewNobarHandler(nobarSvc)
 	adminHandler := handler.NewAdminHandler(idlixResolver, mirrorMgr)
 
 	syncCtx, syncCancel := context.WithCancel(context.Background())
 	defer syncCancel()
 	startAuthCleanupLoop(syncCtx, sessionSvc, accountSvc)
+	startNobarCleanupLoop(syncCtx, nobarSvc)
 	catalogSyncer := idlix.NewCatalogSyncer(db, mirrorMgr, time.Duration(cfg.SyncIntervalHours)*time.Hour)
 	if cfg.SyncIntervalHours > 0 {
 		catalogSyncer.Start(syncCtx)
@@ -133,6 +136,7 @@ func run() error {
 		Profile:        profileHandler,
 		Log:            logHandler,
 		List:           listHandler,
+		Nobar:          nobarHandler,
 		Admin:          adminHandler,
 		AdminKey:       cfg.AdminKey,
 		DB:             db,
@@ -339,6 +343,24 @@ func startAuthCleanupLoop(ctx context.Context, sessions *service.SessionService,
 				return
 			case <-ticker.C:
 				runCleanup()
+			}
+		}
+	}()
+}
+
+// startNobarCleanupLoop prunes empty Nobar rooms idle for more than 6 hours every 30 minutes.
+func startNobarCleanupLoop(ctx context.Context, nobar *service.NobarService) {
+	go func() {
+		ticker := time.NewTicker(30 * time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case now := <-ticker.C:
+				if pruned := nobar.PruneExpired(now, 6*time.Hour); pruned > 0 {
+					slog.Info("nobar room cleanup completed", "rooms_pruned", pruned)
+				}
 			}
 		}
 	}()

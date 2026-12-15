@@ -758,4 +758,48 @@ export const community = {
   },
 };
 
+/**
+ * Nobar Watch Party API
+ */
+export const nobar = {
+  async createRoom({ media_type, media_slug, season_number = 0, episode_number = 0 } = {}) {
+    return fetchAPI('/nobar/rooms', {
+      method: 'POST',
+      body: JSON.stringify({
+        media_type,
+        media_slug,
+        season_number,
+        episode_number,
+      }),
+    });
+  },
+
+  async getRoom(code) {
+    return fetchAPI(`/nobar/rooms/${encodeURIComponent(code)}`);
+  },
+
+  async control(code, { action, position_sec = 0, season_number = 0, episode_number = 0 } = {}) {
+    return fetchAPI(`/nobar/rooms/${encodeURIComponent(code)}/control`, {
+      method: 'POST',
+      body: JSON.stringify({
+        action,
+        position_sec,
+        season_number,
+        episode_number,
+      }),
+    });
+  },
+
+  async sendChat(code, text) {
+    return fetchAPI(`/nobar/rooms/${encodeURIComponent(code)}/chat`, {
+      method: 'POST',
+      body: JSON.stringify({ text }),
+    });
+  },
+
+  eventsUrl(code) {
+    return `${API_BASE_URL}/nobar/rooms/${encodeURIComponent(code)}/events`;
+  },
+};
+
 export { APIError };

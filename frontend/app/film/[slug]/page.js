@@ -11,10 +11,11 @@ import {
   ShareNetwork,
   Star,
   ArrowLeft,
+  UsersThree,
 } from '@phosphor-icons/react';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
-import { catalog, logs } from '@/lib/api';
+import { catalog, logs, nobar } from '@/lib/api';
 import { genreNameToSlug } from '@/lib/catalogFilters';
 import { resolveTrailerEmbed } from '@/lib/youtube';
 import { shareOrCopyLink } from '@/lib/shareLink';
@@ -93,6 +94,29 @@ export default function FilmDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [watchlistLoading, setWatchlistLoading] = useState(false);
+  const [nobarLoading, setNobarLoading] = useState(false);
+
+  const handleStartNobar = async () => {
+    if (!isAuthenticated) {
+      router.push(`/login?redirect=${encodeURIComponent(`/film/${film.slug}`)}`);
+      return;
+    }
+    if (nobarLoading) return;
+    setNobarLoading(true);
+    try {
+      const snap = await nobar.createRoom({
+        media_type: 'film',
+        media_slug: film.slug,
+      });
+      if (snap?.state?.code) {
+        router.push(`/nobar/${snap.state.code}`);
+      }
+    } catch (err) {
+      toast.error(err?.message || 'Gagal membuat ruang nobar.');
+    } finally {
+      setNobarLoading(false);
+    }
+  };
   const [communityStats, setCommunityStats] = useState(null);
   const [communityRefreshKey, setCommunityRefreshKey] = useState(0);
   const [logModalOpen, setLogModalOpen] = useState(false);
@@ -307,6 +331,16 @@ export default function FilmDetailPage() {
                 <Play weight="fill" className="w-4 h-4" />
                 Tonton Sekarang
               </Link>
+
+              <button
+                type="button"
+                onClick={handleStartNobar}
+                disabled={nobarLoading}
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 rounded-md bg-[#14181c] hover:bg-[#1c2228] border border-white/[0.08] text-zinc-200 hover:text-white text-xs font-semibold transition-colors disabled:opacity-50"
+              >
+                <UsersThree weight="regular" className="w-4 h-4 shrink-0" />
+                <span>{nobarLoading ? 'Membuat Ruang...' : 'Nobar'}</span>
+              </button>
 
               {hasTrailer && (
                 <button

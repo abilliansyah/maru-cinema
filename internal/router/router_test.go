@@ -425,3 +425,97 @@ func TestRouter_CrossOriginPostRejected(t *testing.T) {
 		t.Fatalf("status = %d, want 403; body = %s", rec.Code, rec.Body.String())
 	}
 }
+
+type mockNobarUserRepo struct {
+	user domain.User
+}
+
+func (m *mockNobarUserRepo) Create(context.Context, domain.User) (domain.User, error) {
+	return domain.User{}, nil
+}
+func (m *mockNobarUserRepo) ByEmail(context.Context, string) (domain.User, error) {
+	return domain.User{}, domain.ErrUserNotFound
+}
+func (m *mockNobarUserRepo) ByID(_ context.Context, id int64) (domain.User, error) {
+	if id == m.user.ID {
+		return m.user, nil
+	}
+	return domain.User{}, domain.ErrUserNotFound
+}
+func (m *mockNobarUserRepo) MarkEmailVerified(context.Context, int64) error          { return nil }
+func (m *mockNobarUserRepo) UpdatePasswordHash(context.Context, int64, string) error { return nil }
+func (m *mockNobarUserRepo) UpdateEmail(context.Context, int64, string) error        { return nil }
+func (m *mockNobarUserRepo) DeleteByID(context.Context, int64) error                 { return nil }
+
+type mockNobarClock struct{}
+
+func (mockNobarClock) Now() time.Time { return time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC) }
+
+func TestRouter_NobarSSEBypassAndAuth(t *testing.T) {
+	testFilm := domain.Film{
+		ID:       1,
+		Slug:     "test-film",
+		Title:    "Test Film",
+		Licensed: true,
+	}
+	films := &mockFilmRepo{film: testFilm}
+	users := &mockNobarUserRepo{user: domain.User{ID: 42, Username: "host", DisplayName: "Host"}}
+	nobarSvc := service.NewNobarService(films, nil, users, mockNobarClock{})
+	nobarHandler := handler.NewNobarHandler(nobarSvc)
+
+	r := router.New(router.Deps{
+		Nobar:          nobarHandler,
+		Sessions:       &mockSessionVerifier{validToken: "valid-session-token", userID: 42, sessionID: 10},
+		AllowedOrigins: []string{"http://localhost:3000"},
+	})
+
+	t.Run("unauthenticated SSE request returns 401", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/nobar/rooms/ABC123/events", nil)
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusUnauthorized {
+			t.Errorf("status = %d, want 401", rec.Code)
+		}
+	})
+
+	t.Run("authenticated SSE stream bypasses gzip compression", func(t *testing.T) {
+		snap, err := nobarSvc.CreateRoom(context.Background(), 42, service.CreateNobarRoomInput{
+			MediaType: "film",
+			MediaSlug: "test-film",
+		})
+		if err != nil {
+			t.Fatalf("CreateRoom error: %v", err)
+		}
+
+		srv := httptest.NewServer(r)
+		defer srv.Close()
+
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/nobar/rooms/"+snap.State.Code+"/events", nil)
+		if err != nil {
+			t.Fatalf("NewRequestWithContext error: %v", err)
+		}
+		req.Header.Set("Accept-Encoding", "gzip")
+		req.Header.Set("Accept", "text/event-stream")
+		req.AddCookie(&http.Cookie{Name: middleware.SessionCookieName, Value: "valid-session-token"})
+
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("Do error: %v", err)
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status = %d, want 200", resp.StatusCode)
+		}
+		if ce := resp.Header.Get("Content-Encoding"); ce != "" {
+			t.Errorf("Content-Encoding = %q, want empty (no gzip on SSE)", ce)
+		}
+		if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/event-stream") {
+			t.Errorf("Content-Type = %q, want text/event-stream", ct)
+		}
+	})
+}
