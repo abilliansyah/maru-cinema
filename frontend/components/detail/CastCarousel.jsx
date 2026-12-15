@@ -1,6 +1,7 @@
 'use client';
 
 import Image from 'next/image';
+import Link from 'next/link';
 import { User } from '@phosphor-icons/react';
 
 function getInitials(name = '') {
@@ -40,7 +41,19 @@ export default function CastCarousel({ cast = [], directors = [], mediaType = 'f
         {directorList.length > 0 && (
           <p className="text-xs sm:text-sm text-zinc-400">
             <span className="text-zinc-500">{creditLabel}: </span>
-            <span className="text-zinc-200 font-medium">{directorList.join(', ')}</span>
+            <span className="font-medium">
+              {directorList.map((name, idx) => (
+                <span key={`${name}-${idx}`}>
+                  {idx > 0 && ', '}
+                  <Link
+                    href={`/explore?kind=person&name=${encodeURIComponent(name)}&role=crew`}
+                    className="text-zinc-200 hover:text-white underline decoration-white/20 hover:decoration-[#e11d48] underline-offset-4 transition-colors"
+                  >
+                    {name}
+                  </Link>
+                </span>
+              ))}
+            </span>
           </p>
         )}
       </div>
@@ -53,10 +66,13 @@ export default function CastCarousel({ cast = [], directors = [], mediaType = 'f
           const initials = getInitials(person.name);
           const key = person.id ?? `${name}-${index}`;
 
+          const href = `/explore?kind=person&${person.id ? `id=${encodeURIComponent(person.id)}&` : ''}name=${encodeURIComponent(name)}&role=cast`;
+
           return (
-            <article
+            <Link
               key={key}
-              className="w-[128px] sm:w-[140px] shrink-0 rounded-md overflow-hidden bg-[#14181c] border border-white/[0.08]"
+              href={href}
+              className="group w-[128px] sm:w-[140px] shrink-0 rounded-md overflow-hidden bg-[#14181c] border border-white/[0.08] hover:border-[#e11d48]/50 transition-colors block"
             >
               <div className="relative aspect-[2/3] w-full bg-zinc-900">
                 {person.profileUrl ? (
@@ -84,7 +100,7 @@ export default function CastCarousel({ cast = [], directors = [], mediaType = 'f
 
               <div className="p-2.5">
                 <p
-                  className="text-xs font-semibold text-white line-clamp-1"
+                  className="text-xs font-semibold text-white group-hover:text-rose-400 transition-colors line-clamp-1"
                   title={name}
                 >
                   {name}
@@ -98,7 +114,7 @@ export default function CastCarousel({ cast = [], directors = [], mediaType = 'f
                   </p>
                 )}
               </div>
-            </article>
+            </Link>
           );
         })}
       </div>

@@ -1,6 +1,7 @@
 'use client';
 
-import { FilmStrip } from '@phosphor-icons/react';
+import Link from 'next/link';
+import { FilmStrip, CaretRight } from '@phosphor-icons/react';
 import FilmCard from '@/components/FilmCard';
 import SeriesCard from '@/components/SeriesCard';
 
@@ -36,17 +37,39 @@ export default function RelatedMediaRow({
         </div>
 
         {collection?.name && (
-          <div className="inline-flex items-center gap-1.5 bg-[#14181c] border border-white/[0.08] text-xs text-zinc-300 px-2.5 py-1 rounded-md">
-            <FilmStrip
-              weight="bold"
-              className="w-3.5 h-3.5 text-[#e11d48] shrink-0"
-              aria-hidden="true"
-            />
-            <span>
-              Bagian dari koleksi:{' '}
-              <span className="font-semibold text-white">{collection.name}</span>
-            </span>
-          </div>
+          collection?.id ? (
+            <Link
+              href={`/explore?kind=collection&id=${encodeURIComponent(collection.id)}&name=${encodeURIComponent(collection.name)}`}
+              className="group inline-flex items-center gap-1.5 bg-[#14181c] border border-white/[0.08] hover:border-[#e11d48]/50 text-xs text-zinc-300 hover:text-white px-2.5 py-1 rounded-md transition-colors"
+            >
+              <FilmStrip
+                weight="bold"
+                className="w-3.5 h-3.5 text-[#e11d48] shrink-0"
+                aria-hidden="true"
+              />
+              <span>
+                Bagian dari koleksi:{' '}
+                <span className="font-semibold text-white">{collection.name}</span>
+              </span>
+              <CaretRight
+                weight="bold"
+                className="w-3 h-3 text-zinc-400 group-hover:text-white transition-colors shrink-0"
+                aria-hidden="true"
+              />
+            </Link>
+          ) : (
+            <div className="inline-flex items-center gap-1.5 bg-[#14181c] border border-white/[0.08] text-xs text-zinc-300 px-2.5 py-1 rounded-md">
+              <FilmStrip
+                weight="bold"
+                className="w-3.5 h-3.5 text-[#e11d48] shrink-0"
+                aria-hidden="true"
+              />
+              <span>
+                Bagian dari koleksi:{' '}
+                <span className="font-semibold text-white">{collection.name}</span>
+              </span>
+            </div>
+          )
         )}
       </div>
 

@@ -1324,7 +1324,19 @@ function SeriesDetailContent() {
               {tmdb?.directors?.length > 0 && (
                 <p className="text-xs text-zinc-300 [text-shadow:0_1px_8px_rgba(0,0,0,0.85)]">
                   <span className="text-zinc-400">Kreator: </span>
-                  <span className="font-medium text-zinc-200">{tmdb.directors.join(', ')}</span>
+                  <span className="font-medium">
+                    {tmdb.directors.map((name, idx) => (
+                      <span key={`${name}-${idx}`}>
+                        {idx > 0 && ', '}
+                        <Link
+                          href={`/explore?kind=person&name=${encodeURIComponent(name)}&role=crew`}
+                          className="text-zinc-200 hover:text-white underline decoration-white/20 hover:decoration-[#e11d48] underline-offset-4 transition-colors"
+                        >
+                          {name}
+                        </Link>
+                      </span>
+                    ))}
+                  </span>
                 </p>
               )}
 
