@@ -40,6 +40,25 @@ describe('computeTargetPlaybackTime', () => {
     assert.equal(target, 34.5);
   });
 
+  it('supports Go DTO playing field in addition to is_playing', () => {
+    const updatedAt = '2026-12-15T10:00:00.000Z';
+    const nowMs = Date.parse(updatedAt) + 5_000;
+    assert.equal(
+      computeTargetPlaybackTime(
+        { playing: true, position_sec: 10, updated_at: updatedAt },
+        nowMs
+      ),
+      15
+    );
+    assert.equal(
+      computeTargetPlaybackTime(
+        { playing: false, position_sec: 10, updated_at: updatedAt },
+        nowMs
+      ),
+      10
+    );
+  });
+
   it('clamps elapsed time to 0 when nowMs is earlier than updated_at', () => {
     const updatedAt = '2026-12-15T10:00:10.000Z';
     const nowMs = Date.parse(updatedAt) - 3_000;

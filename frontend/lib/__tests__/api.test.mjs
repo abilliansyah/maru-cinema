@@ -793,7 +793,11 @@ describe('nobar API', () => {
         ok: true,
         status: 201,
         headers: { get: (n) => (n.toLowerCase() === 'content-type' ? 'application/json' : null) },
-        json: async () => ({ code: 'AB3K9Z' }),
+        json: async () => ({
+          state: { code: 'AB3K9Z', playing: false },
+          participants: [],
+          messages: [],
+        }),
       };
     };
 
@@ -805,8 +809,8 @@ describe('nobar API', () => {
       episode_number: 3,
     });
 
-    assert.equal(filmRes.code, 'AB3K9Z');
-    assert.equal(seriesRes.code, 'AB3K9Z');
+    assert.equal(filmRes.state.code, 'AB3K9Z');
+    assert.equal(seriesRes.state.code, 'AB3K9Z');
     assert.equal(calls[0].url, '/api/nobar/rooms');
     assert.equal(calls[0].options.method, 'POST');
     assert.equal(calls[0].options.credentials, 'include');
@@ -832,13 +836,17 @@ describe('nobar API', () => {
         ok: true,
         status: 200,
         headers: { get: (n) => (n.toLowerCase() === 'content-type' ? 'application/json' : null) },
-        json: async () => ({ code: 'AB3K9Z', state: { is_playing: false } }),
+        json: async () => ({
+          state: { code: 'AB3K9Z', playing: false },
+          participants: [],
+          messages: [],
+        }),
       };
     };
 
     const res = await nobar.getRoom('AB3K 9Z');
     assert.equal(calledUrl, '/api/nobar/rooms/AB3K%209Z');
-    assert.equal(res.code, 'AB3K9Z');
+    assert.equal(res.state.code, 'AB3K9Z');
   });
 
   it('nobar.control sends POST /api/nobar/rooms/{code}/control', async () => {
@@ -851,7 +859,7 @@ describe('nobar API', () => {
         ok: true,
         status: 200,
         headers: { get: (n) => (n.toLowerCase() === 'content-type' ? 'application/json' : null) },
-        json: async () => ({ is_playing: true, position_sec: 42.5 }),
+        json: async () => ({ code: 'AB3K9Z', playing: true, position_sec: 42.5 }),
       };
     };
 
@@ -864,6 +872,8 @@ describe('nobar API', () => {
       season_number: 0,
       episode_number: 0,
     });
+    assert.equal(res.code, 'AB3K9Z');
+    assert.equal(res.playing, true);
     assert.equal(res.position_sec, 42.5);
   });
 

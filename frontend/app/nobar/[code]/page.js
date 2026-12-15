@@ -108,6 +108,7 @@ export default function NobarRoomPage() {
   const hasInitialSyncedRef = useRef(false);
 
   const [playing, setPlaying] = useState(false);
+  const [autoplayBlocked, setAutoplayBlocked] = useState(false);
   const [buffering, setBuffering] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -234,6 +235,8 @@ export default function NobarRoomPage() {
 
     async function fetchStream() {
       try {
+        setStreamURL(null);
+        setAutoplayBlocked(false);
         setStreamLoading(true);
         setStreamError(null);
         setActiveResolution(null);
@@ -319,9 +322,19 @@ export default function NobarRoomPage() {
     }
 
     if (normalized.is_playing && video.paused) {
-      video.play().catch(() => {});
+      video
+        .play()
+        .then(() => {
+          setAutoplayBlocked(false);
+        })
+        .catch(() => {
+          if (!isHostRef.current) {
+            setAutoplayBlocked(true);
+          }
+        });
     } else if (!normalized.is_playing && !video.paused) {
       video.pause();
+      setAutoplayBlocked(false);
     }
     hasInitialSyncedRef.current = true;
   }, []);
@@ -344,8 +357,13 @@ export default function NobarRoomPage() {
       try {
         const payload = JSON.parse(event.data);
         if (payload?.state) {
+          const prevSeason = roomStateRef.current?.season_number;
           setRoomState(payload.state);
-          if (payload.state.media_type === 'series' && payload.state.season_number > 0) {
+          if (
+            payload.state.media_type === 'series' &&
+            payload.state.season_number > 0 &&
+            payload.state.season_number !== prevSeason
+          ) {
             setSelectedSeason(payload.state.season_number);
           }
           syncVideoToState(payload.state, !hasInitialSyncedRef.current);
@@ -510,9 +528,17 @@ export default function NobarRoomPage() {
         };
       } else if (videoElement.canPlayType('application/vnd.apple.mpegurl')) {
         videoElement.src = streamURL;
+        return () => {
+          videoElement.removeAttribute('src');
+          videoElement.load();
+        };
       }
     } else {
       videoElement.src = streamURL;
+      return () => {
+        videoElement.removeAttribute('src');
+        videoElement.load();
+      };
     }
   }, [streamURL, isHls, isEmbed, syncVideoToState]);
 
@@ -635,7 +661,7 @@ export default function NobarRoomPage() {
     const nextEpisode = overrides.episode_number ?? roomState.episode_number ?? 0;
 
     // Optimistic local update
-    if (video && action !== 'switch_episode') {
+    if (video && action !== 'episode') {
       if (action === 'play') {
         video.play().catch(() => {});
       } else if (action === 'pause') {
@@ -652,8 +678,9 @@ export default function NobarRoomPage() {
         season_number: nextSeason,
         episode_number: nextEpisode,
       });
-      if (updated?.state) {
-        setRoomState(updated.state);
+      const nextState = updated?.state ?? (updated?.code ? updated : null);
+      if (nextState) {
+        setRoomState(normalizeRoomState(nextState));
       }
     } catch (err) {
       toast.error(err?.message || 'Gagal mengirim kontrol pemutaran.');
@@ -687,7 +714,7 @@ export default function NobarRoomPage() {
 
   const handleSelectEpisode = (ep) => {
     if (!isHost) return;
-    sendHostControl('switch_episode', {
+    sendHostControl('episode', {
       position_sec: 0,
       season_number: selectedSeason,
       episode_number: ep.episode_number,
@@ -759,6 +786,8 @@ export default function NobarRoomPage() {
     return () => document.removeEventListener('fullscreenchange', onFsChange);
   }, []);
 
+  useEffect(() => () => clearTimeout(controlsTimeoutRef.current), []);
+
   const revealControls = () => {
     setShowControls(true);
     if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current);
@@ -787,9 +816,10 @@ export default function NobarRoomPage() {
     setSendingChat(true);
     try {
       const res = await nobar.sendChat(code, text);
-      if (res?.message?.id) {
+      const msg = res?.message ?? (res?.id ? res : null);
+      if (msg?.id) {
         setMessages((prev) =>
-          prev.some((m) => m.id === res.message.id) ? prev : [...prev, res.message]
+          prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]
         );
       }
     } catch (err) {
@@ -983,7 +1013,10 @@ export default function NobarRoomPage() {
                     revealControls();
                   }
                 }}
-                onPlay={() => setPlaying(true)}
+                onPlay={() => {
+                  setPlaying(true);
+                  setAutoplayBlocked(false);
+                }}
                 onPause={() => setPlaying(false)}
                 onWaiting={() => setBuffering(true)}
                 onPlaying={() => setBuffering(false)}
@@ -1026,7 +1059,39 @@ export default function NobarRoomPage() {
             {/* Buffering Spinner */}
             {buffering && !isEmbed && !streamLoading && (
               <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-10">
-                <div className="w-12 h-12 rounded-full border-3 border-white/20 border-t-[#e11d48] animate-spin" />
+                <div className="w-12 h-12 rounded-full border-2 border-white/20 border-t-[#e11d48] animate-spin" />
+              </div>
+            )}
+
+            {/* Non-host Autoplay Block Recovery Overlay */}
+            {autoplayBlocked && !isHost && !isEmbed && !streamLoading && !streamError && (
+              <div className="absolute inset-0 flex items-center justify-center bg-black/60 z-30">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const video = videoRef.current;
+                    if (!video) return;
+                    const state = normalizeRoomState(roomStateRef.current);
+                    if (state) {
+                      const targetTime = computeTargetPlaybackTime(state);
+                      if (shouldSeekForSync(video.currentTime, targetTime, 1.5)) {
+                        try {
+                          video.currentTime = targetTime;
+                        } catch {
+                          // Ignore seek errors before metadata loads
+                        }
+                      }
+                    }
+                    video
+                      .play()
+                      .then(() => setAutoplayBlocked(false))
+                      .catch(() => setAutoplayBlocked(true));
+                  }}
+                  className="inline-flex items-center gap-2 px-5 py-3 rounded-lg bg-[#e11d48] hover:bg-[#be123c] text-white font-semibold text-sm transition-colors shadow-lg"
+                >
+                  <Play size={18} weight="fill" />
+                  Klik untuk Sinkronisasi & Putar
+                </button>
               </div>
             )}
 
@@ -1372,9 +1437,9 @@ export default function NobarRoomPage() {
                         <div className="font-semibold truncate">
                           Episode {ep.episode_number}
                         </div>
-                        {ep.title && (
+                        {(ep.name || ep.title) && (
                           <div className="text-[11px] text-zinc-400 truncate mt-0.5">
-                            {ep.title}
+                            {ep.name || ep.title}
                           </div>
                         )}
                       </button>

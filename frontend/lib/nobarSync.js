@@ -12,7 +12,8 @@ export function computeTargetPlaybackTime(state, nowMs = Date.now()) {
   }
 
   const pos = Math.max(0, state.position_sec);
-  if (!state.is_playing) {
+  const isPlaying = Boolean(state.playing ?? state.is_playing);
+  if (!isPlaying) {
     return pos;
   }
 
