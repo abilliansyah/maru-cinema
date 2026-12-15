@@ -6,7 +6,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
-import { history, logs, series, watchlist } from '@/lib/api';
+import { history, logs, nobar, series, watchlist } from '@/lib/api';
 import { formatPlaybackError } from '@/lib/playbackErrors';
 import {
   classifyResolution,
@@ -59,6 +59,7 @@ import {
   ShareNetwork,
   WarningCircle,
   Key,
+  UsersThree,
 } from '@phosphor-icons/react';
 
 function SeriesDetailFallback() {
@@ -101,6 +102,40 @@ function SeriesDetailContent() {
   const [activeSeason, setActiveSeason] = useState(1);
   const [inWatchlist, setInWatchlist] = useState(false);
   const [watchlistLoading, setWatchlistLoading] = useState(false);
+  const [nobarLoading, setNobarLoading] = useState(false);
+
+  const handleStartNobar = async () => {
+    if (!isAuthenticated) {
+      router.push(`/login?redirect=${encodeURIComponent(`/series/${slug}`)}`);
+      return;
+    }
+    if (nobarLoading) return;
+    setNobarLoading(true);
+    try {
+      const seasonNum =
+        activeEpisode?.seasonNumber ||
+        (hasResumeTarget ? lastWatched?.season_number : null) ||
+        activeSeason ||
+        1;
+      const episodeNum =
+        activeEpisode?.episodeNumber ||
+        (hasResumeTarget ? lastWatched?.episode_number : null) ||
+        1;
+      const snap = await nobar.createRoom({
+        media_type: 'series',
+        media_slug: slug,
+        season_number: seasonNum,
+        episode_number: episodeNum,
+      });
+      if (snap?.state?.code) {
+        router.push(`/nobar/${snap.state.code}`);
+      }
+    } catch (err) {
+      toast.error(err?.message || 'Gagal membuat ruang nobar.');
+    } finally {
+      setNobarLoading(false);
+    }
+  };
   const [communityStats, setCommunityStats] = useState(null);
   const [communityRefreshKey, setCommunityRefreshKey] = useState(0);
   const [logModalOpen, setLogModalOpen] = useState(false);
@@ -1211,6 +1246,16 @@ function SeriesDetailContent() {
                   </span>
                 </button>
               )}
+
+              <button
+                type="button"
+                onClick={handleStartNobar}
+                disabled={nobarLoading}
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 rounded-md bg-[#14181c] hover:bg-[#1c2228] border border-white/[0.08] text-zinc-200 hover:text-white text-xs font-semibold transition-colors disabled:opacity-50"
+              >
+                <UsersThree weight="regular" className="w-4 h-4 shrink-0" />
+                <span>{nobarLoading ? 'Membuat Ruang...' : 'Nobar'}</span>
+              </button>
 
               {hasTrailer && (
                 <button
