@@ -593,6 +593,8 @@ function SeriesDetailContent() {
         stillPath: epData?.still_path || '',
       });
       setStreamURL(null);
+      setLevels([]);
+      setCurrentLevel(-1);
       setActiveResolution(null);
       setPlaybackRate(1);
       if (videoRef.current) {
@@ -786,7 +788,6 @@ function SeriesDetailContent() {
       });
 
       hls.on(Hls.Events.LEVEL_SWITCHED, (event, data) => {
-        setCurrentLevel(data.level);
         const lvl = hls.levels[data.level];
         if (lvl && (lvl.width > 0 || lvl.height > 0)) {
           setActiveResolution({
@@ -1426,6 +1427,8 @@ function SeriesDetailContent() {
                       });
                       setActiveEpisode(null);
                       setStreamURL(null);
+                      setLevels([]);
+                      setCurrentLevel(-1);
                       setPlaybackRate(1);
                       if (videoRef.current) {
                         videoRef.current.playbackRate = 1;
@@ -1628,7 +1631,7 @@ function SeriesDetailContent() {
                   </div>
 
                   {/* Buttons Row */}
-                  <div className="flex items-center justify-between text-zinc-300">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-zinc-300">
                     <div className="flex items-center gap-3">
                       <button
                         onClick={togglePlay}

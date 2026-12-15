@@ -126,9 +126,9 @@ function ExploreContent() {
           const batchResults = await Promise.all(
             batch.map(async (item) => {
               let candidates = [];
-              if (item?.mediaType === 'series') {
+              if (item?.mediaType === 'series' && item?.title) {
                 const listRes = await series
-                  .list({ q: item.title, limit: 8 })
+                  .list({ q: item.title, limit: 20 })
                   .catch(() => []);
                 candidates = Array.isArray(listRes) ? listRes : [];
               } else if (item?.title) {
@@ -367,9 +367,11 @@ function ExploreContent() {
                   <p className="text-sm text-zinc-300 font-medium">
                     Belum ada judul yang tersedia di katalog MARU saat ini.
                   </p>
-                  <p className="text-xs text-zinc-500 mt-1">
-                    Daftar filmografi atau koleksi di TMDB dapat dilihat pada bagian di bawah.
-                  </p>
+                  {unavailableItems.length > 0 && (
+                    <p className="text-xs text-zinc-500 mt-1">
+                      Daftar filmografi atau koleksi di TMDB dapat dilihat pada bagian di bawah.
+                    </p>
+                  )}
                 </div>
               )}
             </section>
