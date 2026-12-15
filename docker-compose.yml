@@ -34,7 +34,7 @@ services:
       MYSQL_DSN: "${MYSQL_USER:-maru}:${MYSQL_PASSWORD:-marupassword}@tcp(mysql:3306)/${MYSQL_DATABASE:-film_db}?parseTime=true&charset=utf8mb4"
       ADMIN_KEY: "${ADMIN_KEY:?ADMIN_KEY is required}"
       ALLOWED_ORIGINS: "${ALLOWED_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}"
-      SMTP_HOST: "${SMTP_HOST:-localhost}"
+      SMTP_HOST: "${SMTP_HOST:-mailpit}"
       SMTP_PORT: "${SMTP_PORT:-1025}"
       SMTP_USER: "${SMTP_USER:-}"
       SMTP_PASS: "${SMTP_PASS:-}"
@@ -44,6 +44,18 @@ services:
     depends_on:
       mysql:
         condition: service_healthy
+      mailpit:
+        condition: service_started
+    networks:
+      - maru-network
+
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: maru-mailpit
+    restart: unless-stopped
+    ports:
+      - "1025:1025"
+      - "8025:8025"
     networks:
       - maru-network
 

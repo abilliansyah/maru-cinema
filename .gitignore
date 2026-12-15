@@ -36,5 +36,7 @@ yarn-error.log*
 .DS_Store
 Thumbs.db
 
-# Git worktrees
+# Git worktrees & local scratch
 .worktrees/
+.superpowers/
+scratch/
