@@ -8,7 +8,12 @@ import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import { history, logs, series, watchlist } from '@/lib/api';
 import { formatPlaybackError } from '@/lib/playbackErrors';
-import { classifyResolution, pickHighestQualityLevelIndex } from '@/lib/hlsQuality';
+import {
+  classifyResolution,
+  formatLevelMenuLabel,
+  getSortedQualityLevels,
+  pickHighestQualityLevelIndex,
+} from '@/lib/hlsQuality';
 import { genreNameToSlug } from '@/lib/catalogFilters';
 import { hasValidTrailer } from '@/lib/youtube';
 import { shareOrCopyLink } from '@/lib/shareLink';
@@ -589,6 +594,13 @@ function SeriesDetailContent() {
       });
       setStreamURL(null);
       setActiveResolution(null);
+      setPlaybackRate(1);
+      if (videoRef.current) {
+        videoRef.current.playbackRate = 1;
+      }
+      setShowSettings(false);
+      setSettingsTab('main');
+      setShowSubtitleMenu(false);
       setPlayerLoading(true);
       setPlayerError(null);
 
@@ -1043,6 +1055,37 @@ function SeriesDetailContent() {
     }
   };
 
+  const handleQualityChange = (levelIdx) => {
+    if (hlsRef.current) {
+      hlsRef.current.currentLevel = levelIdx;
+      setCurrentLevel(levelIdx);
+    }
+    setShowSettings(false);
+    setSettingsTab('main');
+  };
+
+  const handleSpeedChange = (rate) => {
+    if (videoRef.current) {
+      videoRef.current.playbackRate = rate;
+      setPlaybackRate(rate);
+    }
+    setShowSettings(false);
+    setSettingsTab('main');
+  };
+
+  const togglePiP = async () => {
+    if (!videoRef.current) return;
+    try {
+      if (document.pictureInPictureElement) {
+        await document.exitPictureInPicture();
+      } else if (document.pictureInPictureEnabled) {
+        await videoRef.current.requestPictureInPicture();
+      }
+    } catch (err) {
+      console.warn('PiP error:', err);
+    }
+  };
+
   const formatTime = (secs) => {
     if (!secs || isNaN(secs)) return '00:00';
     const h = Math.floor(secs / 3600);
@@ -1371,6 +1414,13 @@ function SeriesDetailContent() {
                       });
                       setActiveEpisode(null);
                       setStreamURL(null);
+                      setPlaybackRate(1);
+                      if (videoRef.current) {
+                        videoRef.current.playbackRate = 1;
+                      }
+                      setShowSettings(false);
+                      setSettingsTab('main');
+                      setShowSubtitleMenu(false);
                     }}
                     className="p-1.5 rounded-md text-zinc-400 hover:text-white hover:bg-white/[0.08] transition-colors"
                   >
@@ -1618,13 +1668,19 @@ function SeriesDetailContent() {
                       {/* CC Subtitle Quick Toggle / Menu */}
                       <div className="relative">
                         <button
-                          onClick={() => setShowSubtitleMenu(!showSubtitleMenu)}
+                          type="button"
+                          onClick={() => {
+                            setShowSubtitleMenu((prev) => !prev);
+                            setShowSettings(false);
+                            setSettingsTab('main');
+                          }}
                           className={`relative px-2 py-1 rounded-md border font-mono font-bold text-xs tracking-wider transition-all flex items-center gap-1 ${
                             selectedSubtitle !== 'off'
                               ? 'border-[#e11d48] bg-[#e11d48]/15 text-rose-300'
                               : 'border-white/[0.08] text-zinc-400 hover:text-white'
                           }`}
                           title="Subtitle / Terjemahan (Bahasa Indonesia)"
+                          aria-label="Subtitle"
                         >
                           <span>CC</span>
                           {selectedSubtitle !== 'off' && (
@@ -1641,6 +1697,7 @@ function SeriesDetailContent() {
                             </div>
                             <div className="flex flex-col gap-1 mt-1">
                               <button
+                                type="button"
                                 onClick={() => handleSubtitleChange('off')}
                                 className="flex items-center justify-between px-2.5 py-1.5 rounded-md hover:bg-white/[0.06] text-left transition-colors"
                               >
@@ -1648,6 +1705,7 @@ function SeriesDetailContent() {
                                 {selectedSubtitle === 'off' && <Check weight="bold" className="w-3.5 h-3.5 text-[#e11d48]" />}
                               </button>
                               <button
+                                type="button"
                                 onClick={() => handleSubtitleChange('id')}
                                 className="flex items-center justify-between px-2.5 py-1.5 rounded-md hover:bg-white/[0.06] text-left transition-colors"
                               >
@@ -1658,6 +1716,7 @@ function SeriesDetailContent() {
                                 .filter((s) => s.lang !== 'id' && !s.label?.toLowerCase().includes('indo'))
                                 .map((sub, idx) => (
                                   <button
+                                    type="button"
                                     key={`${sub.lang}-${idx}`}
                                     onClick={() => handleSubtitleChange(sub.lang)}
                                     className="flex items-center justify-between px-2.5 py-1.5 rounded-md hover:bg-white/[0.06] text-left transition-colors"
@@ -1671,11 +1730,232 @@ function SeriesDetailContent() {
                         )}
                       </div>
 
-                      <button onClick={toggleMute} className="hover:text-white transition-colors" title="Suara">
+                      {/* Settings Gear Popover */}
+                      <div className="relative">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowSettings((prev) => !prev);
+                            setSettingsTab('main');
+                            setShowSubtitleMenu(false);
+                          }}
+                          className={`p-1.5 rounded-md border transition-colors ${
+                            showSettings
+                              ? 'border-[#e11d48] bg-[#e11d48]/15 text-rose-300'
+                              : 'border-transparent text-zinc-300 hover:text-white hover:bg-white/[0.06]'
+                          }`}
+                          title="Pengaturan Pemutaran"
+                          aria-label="Pengaturan Pemutaran"
+                        >
+                          <Gear className="w-5 h-5" />
+                        </button>
+
+                        {showSettings && (
+                          <div className="absolute right-0 bottom-10 w-64 rounded-lg bg-[#14181c] border border-white/[0.08] p-2 shadow-2xl text-white text-xs z-50 animate-in fade-in zoom-in-95 duration-150">
+                            {settingsTab === 'main' && (
+                              <>
+                                <div className="px-2.5 py-1.5 font-semibold text-zinc-400 border-b border-white/[0.08]">
+                                  Pengaturan Pemutaran
+                                </div>
+                                <div className="flex flex-col gap-1 mt-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => setSettingsTab('quality')}
+                                    className="flex items-center justify-between px-2.5 py-2 rounded-md hover:bg-white/[0.06] text-left transition-colors"
+                                  >
+                                    <span className="text-zinc-200">Kualitas Resolusi</span>
+                                    <span className="text-zinc-400 truncate max-w-[115px] text-right">
+                                      {(() => {
+                                        const activeQualityInfo = classifyResolution(
+                                          activeResolution?.width,
+                                          activeResolution?.height
+                                        );
+                                        if (currentLevel === -1) {
+                                          return activeQualityInfo
+                                            ? `Otomatis (${activeQualityInfo.badgeLabel})`
+                                            : 'Otomatis';
+                                        }
+                                        return formatLevelMenuLabel(
+                                          levels[currentLevel] || {},
+                                          currentLevel,
+                                          levels
+                                        );
+                                      })()}
+                                    </span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setSettingsTab('subtitles')}
+                                    className="flex items-center justify-between px-2.5 py-2 rounded-md hover:bg-white/[0.06] text-left transition-colors"
+                                  >
+                                    <span className="text-zinc-200">Subtitle</span>
+                                    <span className="text-zinc-400 truncate max-w-[115px] text-right">
+                                      {selectedSubtitle === 'off'
+                                        ? 'Mati'
+                                        : selectedSubtitle === 'id'
+                                          ? 'Indonesia'
+                                          : selectedSubtitle}
+                                    </span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setSettingsTab('speed')}
+                                    className="flex items-center justify-between px-2.5 py-2 rounded-md hover:bg-white/[0.06] text-left transition-colors"
+                                  >
+                                    <span className="text-zinc-200">Kecepatan Putar</span>
+                                    <span className="text-zinc-400">
+                                      {playbackRate === 1 ? 'Normal' : `${playbackRate}x`}
+                                    </span>
+                                  </button>
+                                </div>
+                              </>
+                            )}
+
+                            {settingsTab === 'quality' && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => setSettingsTab('main')}
+                                  className="w-full flex items-center gap-2 px-2.5 py-1.5 font-semibold text-zinc-300 hover:text-white border-b border-white/[0.08] text-left transition-colors"
+                                >
+                                  <ArrowLeft className="w-3.5 h-3.5" />
+                                  <span>Kembali</span>
+                                </button>
+                                <div className="flex flex-col gap-1 mt-1 max-h-56 overflow-y-auto">
+                                  {getSortedQualityLevels(levels).map(({ index: lvlIdx, level: lvl }) => (
+                                    <button
+                                      type="button"
+                                      key={lvlIdx}
+                                      onClick={() => handleQualityChange(lvlIdx)}
+                                      className="flex items-center justify-between px-2.5 py-1.5 rounded-md hover:bg-white/[0.06] text-left transition-colors"
+                                    >
+                                      <span>{formatLevelMenuLabel(lvl, lvlIdx, levels)}</span>
+                                      {currentLevel === lvlIdx && (
+                                        <Check weight="bold" className="w-3.5 h-3.5 text-[#e11d48]" />
+                                      )}
+                                    </button>
+                                  ))}
+                                  <button
+                                    type="button"
+                                    onClick={() => handleQualityChange(-1)}
+                                    className="flex items-center justify-between px-2.5 py-1.5 rounded-md hover:bg-white/[0.06] text-left transition-colors"
+                                  >
+                                    <span>Otomatis (Adaptif)</span>
+                                    {currentLevel === -1 && (
+                                      <Check weight="bold" className="w-3.5 h-3.5 text-[#e11d48]" />
+                                    )}
+                                  </button>
+                                </div>
+                              </>
+                            )}
+
+                            {settingsTab === 'subtitles' && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => setSettingsTab('main')}
+                                  className="w-full flex items-center gap-2 px-2.5 py-1.5 font-semibold text-zinc-300 hover:text-white border-b border-white/[0.08] text-left transition-colors"
+                                >
+                                  <ArrowLeft className="w-3.5 h-3.5" />
+                                  <span>Kembali</span>
+                                </button>
+                                <div className="flex flex-col gap-1 mt-1 max-h-56 overflow-y-auto">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      handleSubtitleChange('off');
+                                      setShowSettings(false);
+                                      setSettingsTab('main');
+                                    }}
+                                    className="flex items-center justify-between px-2.5 py-1.5 rounded-md hover:bg-white/[0.06] text-left transition-colors"
+                                  >
+                                    <span>Nonaktifkan</span>
+                                    {selectedSubtitle === 'off' && (
+                                      <Check weight="bold" className="w-3.5 h-3.5 text-[#e11d48]" />
+                                    )}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      handleSubtitleChange('id');
+                                      setShowSettings(false);
+                                      setSettingsTab('main');
+                                    }}
+                                    className="flex items-center justify-between px-2.5 py-1.5 rounded-md hover:bg-white/[0.06] text-left transition-colors"
+                                  >
+                                    <span>Bahasa Indonesia</span>
+                                    {selectedSubtitle === 'id' && (
+                                      <Check weight="bold" className="w-3.5 h-3.5 text-[#e11d48]" />
+                                    )}
+                                  </button>
+                                  {subtitles
+                                    .filter((s) => s.lang !== 'id' && !s.label?.toLowerCase().includes('indo'))
+                                    .map((sub, idx) => (
+                                      <button
+                                        type="button"
+                                        key={`${sub.lang}-${idx}`}
+                                        onClick={() => {
+                                          handleSubtitleChange(sub.lang);
+                                          setShowSettings(false);
+                                          setSettingsTab('main');
+                                        }}
+                                        className="flex items-center justify-between px-2.5 py-1.5 rounded-md hover:bg-white/[0.06] text-left transition-colors"
+                                      >
+                                        <span>{sub.label || sub.lang}</span>
+                                        {selectedSubtitle === sub.lang && (
+                                          <Check weight="bold" className="w-3.5 h-3.5 text-[#e11d48]" />
+                                        )}
+                                      </button>
+                                    ))}
+                                </div>
+                              </>
+                            )}
+
+                            {settingsTab === 'speed' && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => setSettingsTab('main')}
+                                  className="w-full flex items-center gap-2 px-2.5 py-1.5 font-semibold text-zinc-300 hover:text-white border-b border-white/[0.08] text-left transition-colors"
+                                >
+                                  <ArrowLeft className="w-3.5 h-3.5" />
+                                  <span>Kembali</span>
+                                </button>
+                                <div className="flex flex-col gap-1 mt-1">
+                                  {[0.5, 0.75, 1, 1.25, 1.5, 2].map((rate) => (
+                                    <button
+                                      type="button"
+                                      key={rate}
+                                      onClick={() => handleSpeedChange(rate)}
+                                      className="flex items-center justify-between px-2.5 py-1.5 rounded-md hover:bg-white/[0.06] text-left transition-colors"
+                                    >
+                                      <span>{rate === 1 ? '1x (Normal)' : `${rate}x`}</span>
+                                      {playbackRate === rate && (
+                                        <Check weight="bold" className="w-3.5 h-3.5 text-[#e11d48]" />
+                                      )}
+                                    </button>
+                                  ))}
+                                </div>
+                              </>
+                            )}
+                          </div>
+                        )}
+                      </div>
+
+                      <button type="button" onClick={toggleMute} className="hover:text-white transition-colors" title="Suara" aria-label="Suara">
                         {muted ? <SpeakerSlash className="w-5 h-5" /> : <SpeakerHigh className="w-5 h-5" />}
                       </button>
-                      <button onClick={toggleFullscreen} className="hover:text-white transition-colors" title="Layar Penuh">
+                      <button type="button" onClick={toggleFullscreen} className="hover:text-white transition-colors" title="Layar Penuh" aria-label="Layar Penuh">
                         {fullscreen ? <ArrowsIn className="w-5 h-5" /> : <ArrowsOut className="w-5 h-5" />}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={togglePiP}
+                        className="hidden sm:inline-flex hover:text-white transition-colors"
+                        title="Picture in Picture"
+                        aria-label="Picture in Picture"
+                      >
+                        <PictureInPicture className="w-5 h-5" />
                       </button>
                     </div>
                   </div>
