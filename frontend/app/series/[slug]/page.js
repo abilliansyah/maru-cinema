@@ -27,6 +27,7 @@ import {
 } from '@/lib/seriesPlayback';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/useToast';
+import { usePlayerShortcuts } from '@/hooks/usePlayerShortcuts';
 import MediaActionBar from '@/components/community/MediaActionBar';
 import CommunityReviewsSection from '@/components/community/CommunityReviewsSection';
 import AutoNextOverlay from '@/components/detail/AutoNextOverlay';
@@ -1090,6 +1091,23 @@ function SeriesDetailContent() {
       setFullscreen(false);
     }
   };
+
+  usePlayerShortcuts({
+    enabled: Boolean(activeEpisode && streamURL),
+    skipSeconds: 5,
+    onTogglePlay: togglePlay,
+    onSeek: handleSkip,
+    onToggleMute: toggleMute,
+    onToggleFullscreen: toggleFullscreen,
+    onAdjustVolume: (delta) => {
+      if (!videoRef.current) return;
+      const next = Math.max(0, Math.min(1, videoRef.current.volume + delta));
+      videoRef.current.volume = next;
+      if (delta > 0) videoRef.current.muted = false;
+      setVolume(next);
+      setMuted(next === 0);
+    },
+  });
 
   const handleQualityChange = (levelIdx) => {
     if (hlsRef.current) {

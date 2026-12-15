@@ -24,6 +24,7 @@ import {
   WarningCircle,
 } from '@phosphor-icons/react';
 import { nobar, playback, series } from '@/lib/api';
+import { usePlayerShortcuts } from '@/hooks/usePlayerShortcuts';
 import {
   computeTargetPlaybackTime,
   formatNobarRoomShareUrl,
@@ -779,6 +780,25 @@ export default function NobarRoomPage() {
       setFullscreen(false);
     }
   };
+
+  usePlayerShortcuts({
+    enabled: Boolean(streamURL && !isEmbed),
+    canControlPlayback: isHost,
+    skipSeconds: 5,
+    onTogglePlay: handleTogglePlay,
+    onSeek: handleSkip,
+    onToggleMute: toggleMute,
+    onToggleFullscreen: toggleFullscreen,
+    onAdjustVolume: (delta) => {
+      if (!videoRef.current) return;
+      const next = Math.max(0, Math.min(1, videoRef.current.volume + delta));
+      videoRef.current.volume = next;
+      if (delta > 0) videoRef.current.muted = false;
+      setVolume(next);
+      setMuted(next === 0);
+      revealControls();
+    },
+  });
 
   useEffect(() => {
     const onFsChange = () => setFullscreen(Boolean(document.fullscreenElement));

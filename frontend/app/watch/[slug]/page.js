@@ -22,6 +22,7 @@ import {
 } from '@phosphor-icons/react';
 import Hls from 'hls.js';
 import { catalog, playback, history } from '@/lib/api';
+import { usePlayerShortcuts } from '@/hooks/usePlayerShortcuts';
 import { shouldRetryPlaybackError, formatPlaybackError } from '@/lib/playbackErrors';
 import {
   classifyResolution,
@@ -670,63 +671,27 @@ export default function WatchPage() {
     }
   };
 
-  // Keyboard Shortcuts (Space, Left, Right, Up, Down, M, F)
-  useEffect(() => {
-    const handleKeyDown = (e) => {
-      // Ignore if user is typing inside an input
-      if (['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
-
-      switch (e.code) {
-        case 'Space':
-        case 'KeyK':
-          e.preventDefault();
-          togglePlay();
-          break;
-        case 'ArrowLeft':
-        case 'KeyJ':
-          e.preventDefault();
-          skip(-10);
-          break;
-        case 'ArrowRight':
-        case 'KeyL':
-          e.preventDefault();
-          skip(10);
-          break;
-        case 'ArrowUp':
-          e.preventDefault();
-          setVolume((prev) => {
-            const next = Math.min(1, prev + 0.1);
-            if (videoRef.current) videoRef.current.volume = next;
-            return next;
-          });
-          setMuted(false);
-          resetControlsTimeout();
-          break;
-        case 'ArrowDown':
-          e.preventDefault();
-          setVolume((prev) => {
-            const next = Math.max(0, prev - 0.1);
-            if (videoRef.current) videoRef.current.volume = next;
-            return next;
-          });
-          resetControlsTimeout();
-          break;
-        case 'KeyF':
-          e.preventDefault();
-          toggleFullscreen();
-          break;
-        case 'KeyM':
-          e.preventDefault();
-          toggleMute();
-          break;
-        default:
-          break;
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [skip, resetControlsTimeout, togglePlay, toggleMute, toggleFullscreen]);
+  // Keyboard Shortcuts (Space/K, Left/Right/J/L ±5s, Up/Down, M, F)
+  usePlayerShortcuts({
+    enabled: Boolean(streamURL && !isEmbed),
+    skipSeconds: 5,
+    onTogglePlay: togglePlay,
+    onSeek: skip,
+    onToggleMute: toggleMute,
+    onToggleFullscreen: toggleFullscreen,
+    onAdjustVolume: (delta) => {
+      setVolume((prev) => {
+        const next = Math.max(0, Math.min(1, prev + delta));
+        if (videoRef.current) {
+          videoRef.current.volume = next;
+          if (delta > 0) videoRef.current.muted = false;
+        }
+        return next;
+      });
+      if (delta > 0) setMuted(false);
+      resetControlsTimeout();
+    },
+  });
 
   // Format seconds to mm:ss or hh:mm:ss
   const formatTime = (seconds) => {
