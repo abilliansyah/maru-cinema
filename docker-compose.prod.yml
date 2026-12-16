@@ -41,6 +41,8 @@ services:
       - caddy_data:/data
       - caddy_config:/config
     depends_on:
+      backend:
+        condition: service_started
       frontend:
         condition: service_started
     networks:
