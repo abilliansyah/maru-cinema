@@ -93,6 +93,7 @@ func run() error {
 	catalogSvc := service.NewCatalogService(films)
 	seriesSvc := service.NewSeriesService(seriesRepo, seriesFetcher)
 	playbackSvc := service.NewPlaybackService(films, signer)
+	playbackSvc.SetSubtitleFetcher(signer)
 	watchlistSvc := service.NewWatchlistService(watchlists, films, seriesRepo, clock)
 	historySvc := service.NewHistoryService(historyRepo)
 	profileSvc := service.NewProfileService(users, films, seriesRepo)
@@ -214,9 +215,9 @@ func newProductionSigner(r *archive.Resolver) *productionSigner {
 func (s *productionSigner) Sign(ctx context.Context, film domain.Film, ttl time.Duration) (domain.PlaybackInfo, error) {
 	streamURL := strings.TrimSpace(film.StreamURL)
 
-	// 1. If the film references an Internet Archive item, resolve its direct MP4 stream + WebVTT subtitles.
+	// 1. If the film references an Internet Archive item, resolve its direct MP4 stream + same-origin WebVTT subtitles.
 	if archive.IsArchiveReference(streamURL) {
-		playbackInfo, err := s.resolver.ResolveStream(ctx, streamURL)
+		playbackInfo, err := s.resolver.ResolveStreamForSlug(ctx, streamURL, film.Slug)
 		if err == nil && playbackInfo.URL != "" {
 			return playbackInfo, nil
 		}
@@ -236,6 +237,18 @@ func (s *productionSigner) Sign(ctx context.Context, film domain.Film, ttl time.
 
 	// No valid stream URL -> return explicit error (never fallback to trailers)
 	return domain.PlaybackInfo{}, fmt.Errorf("stream URL is not available for this film")
+}
+
+func (s *productionSigner) FetchSubtitle(ctx context.Context, film domain.Film, fileName string) (string, error) {
+	streamURL := strings.TrimSpace(film.StreamURL)
+	if !archive.IsArchiveReference(streamURL) {
+		return "", service.ErrSubtitleNotFound
+	}
+	vtt, err := s.resolver.FetchSubtitleVTT(ctx, streamURL, fileName)
+	if errors.Is(err, archive.ErrSubtitleNotFound) || errors.Is(err, archive.ErrInvalidIdentifier) {
+		return "", service.ErrSubtitleNotFound
+	}
+	return vtt, err
 }
 
 // mirrorStoreAdapter adapts repository.MirrorStore to idlix.MirrorPersistence.
