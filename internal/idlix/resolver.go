@@ -74,6 +74,10 @@ type Resolver struct {
 	cache          map[string]idlixStreamEntry
 	inflight       map[string]chan struct{}
 	premiumCookies string
+	userAgent      string
+	solverURL      string
+	solveMu        sync.Mutex
+	lastSolveAt    time.Time
 	cookieGen      uint64
 	cookieHealth   string
 	lastCheckedAt  *time.Time
@@ -212,6 +216,7 @@ func (r *Resolver) GetCookieDetails() CookieStatus {
 func (r *Resolver) ClearPremiumCookies() {
 	r.mu.Lock()
 	r.premiumCookies = ""
+	r.userAgent = ""
 	r.cookieGen++
 	r.cookieHealth = CookieHealthUnconfigured
 	r.lastCheckedAt = nil
@@ -352,6 +357,7 @@ func (r *Resolver) TestCookies(ctx context.Context) CookieTestResult {
 	premCookies := r.premiumCookies
 	gen := r.cookieGen
 	r.mu.RUnlock()
+	ua := r.getUserAgent()
 
 	jar, _ := cookiejar.New(nil)
 	client := &http.Client{
@@ -376,7 +382,7 @@ func (r *Resolver) TestCookies(ctx context.Context) CookieTestResult {
 			CheckedAt:    checkedAt,
 		}
 	}
-	moviesReq.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
+	moviesReq.Header.Set("User-Agent", ua)
 	moviesReq.Header.Set("Accept", "application/json, text/plain, */*")
 
 	moviesResp, err := client.Do(moviesReq)
@@ -426,7 +432,7 @@ func (r *Resolver) TestCookies(ctx context.Context) CookieTestResult {
 			CheckedAt:    checkedAt,
 		}
 	}
-	infoReq.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
+	infoReq.Header.Set("User-Agent", ua)
 	infoReq.Header.Set("Referer", fmt.Sprintf("%s/", baseMirror))
 	infoReq.Header.Set("Accept", "application/json, text/plain, */*")
 
@@ -599,7 +605,21 @@ func (r *Resolver) PrewarmFilms(slugs []string) {
 }
 
 // ResolveIDLIXStream performs the complete Pentos stream negotiation to obtain the authentic HLS stream URL and subtitles.
+// If the upstream session is rejected and a session-solver is configured, it automatically refreshes cookies once and retries.
 func (r *Resolver) ResolveIDLIXStream(ctx context.Context, slug string) (domain.PlaybackInfo, error) {
+	info, err := r.resolveIDLIXStreamOnce(ctx, slug)
+	if err != nil && errors.Is(err, domain.ErrUpstreamSessionExpired) && r.hasSolver() {
+		log.Printf("[IDLIX] Session expired for %s, refreshing via session-solver...", slug)
+		if _, rErr := r.RefreshCookiesFromSolver(ctx); rErr == nil {
+			return r.resolveIDLIXStreamOnce(ctx, slug)
+		} else {
+			log.Printf("[IDLIX] Session-solver refresh failed for %s: %v", slug, rErr)
+		}
+	}
+	return info, err
+}
+
+func (r *Resolver) resolveIDLIXStreamOnce(ctx context.Context, slug string) (domain.PlaybackInfo, error) {
 	// 1. Check existing valid cache
 	r.mu.RLock()
 	if entry, found := r.cache[slug]; found {
@@ -656,6 +676,8 @@ func (r *Resolver) ResolveIDLIXStream(ctx context.Context, slug string) (domain.
 	premCookies := r.premiumCookies
 	cookieGen := r.cookieGen
 	r.mu.RUnlock()
+	ua := r.getUserAgent()
+
 	if premCookies != "" {
 		idlixURL, _ := url.Parse(baseMirror)
 		cookies := ParseCookieString(premCookies, idlixURL)
@@ -677,7 +699,7 @@ func (r *Resolver) ResolveIDLIXStream(ctx context.Context, slug string) (domain.
 		if err != nil {
 			continue
 		}
-		pageReq.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
+		pageReq.Header.Set("User-Agent", ua)
 		pageReq.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
 		if resp, err := client.Do(pageReq); err == nil {
 			resp.Body.Close()
@@ -689,7 +711,7 @@ func (r *Resolver) ResolveIDLIXStream(ctx context.Context, slug string) (domain.
 		if err != nil {
 			continue
 		}
-		metaReq.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
+		metaReq.Header.Set("User-Agent", ua)
 		metaReq.Header.Set("Referer", pageURL)
 		metaReq.Header.Set("Accept", "application/json, text/plain, */*")
 
@@ -715,7 +737,7 @@ func (r *Resolver) ResolveIDLIXStream(ctx context.Context, slug string) (domain.
 	if !metaResolved {
 		for _, trySlug := range candidateSlugs {
 			htmlURL := fmt.Sprintf("%s/movie/%s", baseMirror, trySlug)
-			htmlMeta, err := extractMetaFromHTML(ctx, client, htmlURL)
+			htmlMeta, err := extractMetaFromHTML(ctx, client, htmlURL, ua)
 			if err == nil && htmlMeta.ID != "" {
 				meta = htmlMeta
 				pageURL = htmlURL + "?play=1"
@@ -739,7 +761,7 @@ func (r *Resolver) ResolveIDLIXStream(ctx context.Context, slug string) (domain.
 	if err != nil {
 		return domain.PlaybackInfo{}, fmt.Errorf("creating play-info request: %w", err)
 	}
-	infoReq.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
+	infoReq.Header.Set("User-Agent", ua)
 	infoReq.Header.Set("Referer", pageURL)
 	infoReq.Header.Set("Accept", "application/json, text/plain, */*")
 
@@ -794,7 +816,7 @@ func (r *Resolver) ResolveIDLIXStream(ctx context.Context, slug string) (domain.
 	if err != nil {
 		return domain.PlaybackInfo{}, fmt.Errorf("creating claim request: %w", err)
 	}
-	claimReq.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
+	claimReq.Header.Set("User-Agent", ua)
 	claimReq.Header.Set("Referer", pageURL)
 	claimReq.Header.Set("Content-Type", "application/json")
 	claimReq.Header.Set("Origin", baseMirror)
@@ -830,7 +852,7 @@ func (r *Resolver) ResolveIDLIXStream(ctx context.Context, slug string) (domain.
 	if err != nil {
 		return domain.PlaybackInfo{}, fmt.Errorf("creating redeem request: %w", err)
 	}
-	redeemReq.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
+	redeemReq.Header.Set("User-Agent", ua)
 	redeemReq.Header.Set("Referer", pageURL)
 	redeemReq.Header.Set("Content-Type", "application/json")
 	redeemReq.Header.Set("Origin", baseMirror)
@@ -897,12 +919,12 @@ func buildCandidateSlugs(slug string) []string {
 	return candidates
 }
 
-func extractMetaFromHTML(ctx context.Context, client *http.Client, pageURL string) (idlixMovieMeta, error) {
+func extractMetaFromHTML(ctx context.Context, client *http.Client, pageURL, userAgent string) (idlixMovieMeta, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, pageURL, nil)
 	if err != nil {
 		return idlixMovieMeta{}, err
 	}
-	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
+	req.Header.Set("User-Agent", userAgent)
 	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
 
 	resp, err := client.Do(req)
@@ -953,7 +975,21 @@ func extractMetaFromHTML(ctx context.Context, client *http.Client, pageURL strin
 }
 
 // ResolveIDLIXEpisodeStream resolves authentic HLS stream and subtitles for a specific series episode.
+// If the upstream session is rejected and a session-solver is configured, it automatically refreshes cookies once and retries.
 func (r *Resolver) ResolveIDLIXEpisodeStream(ctx context.Context, seriesSlug string, seasonNum, episodeNum int, episodeID string) (domain.PlaybackInfo, error) {
+	info, err := r.resolveIDLIXEpisodeStreamOnce(ctx, seriesSlug, seasonNum, episodeNum, episodeID)
+	if err != nil && errors.Is(err, domain.ErrUpstreamSessionExpired) && r.hasSolver() {
+		log.Printf("[IDLIX] Session expired for %s S%dE%d, refreshing via session-solver...", seriesSlug, seasonNum, episodeNum)
+		if _, rErr := r.RefreshCookiesFromSolver(ctx); rErr == nil {
+			return r.resolveIDLIXEpisodeStreamOnce(ctx, seriesSlug, seasonNum, episodeNum, episodeID)
+		} else {
+			log.Printf("[IDLIX] Session-solver refresh failed for %s S%dE%d: %v", seriesSlug, seasonNum, episodeNum, rErr)
+		}
+	}
+	return info, err
+}
+
+func (r *Resolver) resolveIDLIXEpisodeStreamOnce(ctx context.Context, seriesSlug string, seasonNum, episodeNum int, episodeID string) (domain.PlaybackInfo, error) {
 	cacheKey := fmt.Sprintf("%s_s%d_e%d", seriesSlug, seasonNum, episodeNum)
 
 	r.mu.RLock()
@@ -979,6 +1015,8 @@ func (r *Resolver) ResolveIDLIXEpisodeStream(ctx context.Context, seriesSlug str
 	premCookies := r.premiumCookies
 	cookieGen := r.cookieGen
 	r.mu.RUnlock()
+	ua := r.getUserAgent()
+
 	if premCookies != "" {
 		idlixURL, _ := url.Parse(baseMirror)
 		cookies := ParseCookieString(premCookies, idlixURL)
@@ -989,7 +1027,7 @@ func (r *Resolver) ResolveIDLIXEpisodeStream(ctx context.Context, seriesSlug str
 	pageURL := fmt.Sprintf("%s/series/%s?play=1", baseMirror, seriesSlug)
 	pageReq, err := http.NewRequestWithContext(ctx, http.MethodGet, pageURL, nil)
 	if err == nil {
-		pageReq.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
+		pageReq.Header.Set("User-Agent", ua)
 		pageReq.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
 		if resp, err := client.Do(pageReq); err == nil {
 			resp.Body.Close()
@@ -1004,7 +1042,7 @@ func (r *Resolver) ResolveIDLIXEpisodeStream(ctx context.Context, seriesSlug str
 			if err != nil {
 				continue
 			}
-			sReq.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
+			sReq.Header.Set("User-Agent", ua)
 			sReq.Header.Set("Referer", fmt.Sprintf("%s/series/%s?play=1", baseMirror, trySlug))
 			sReq.Header.Set("Accept", "application/json, text/plain, */*")
 			sResp, err := client.Do(sReq)
@@ -1049,7 +1087,7 @@ func (r *Resolver) ResolveIDLIXEpisodeStream(ctx context.Context, seriesSlug str
 	if err != nil {
 		return domain.PlaybackInfo{}, fmt.Errorf("creating play-info request: %w", err)
 	}
-	infoReq.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+	infoReq.Header.Set("User-Agent", ua)
 	infoReq.Header.Set("Referer", pageURL)
 	infoReq.Header.Set("Accept", "application/json, text/plain, */*")
 
@@ -1103,7 +1141,7 @@ func (r *Resolver) ResolveIDLIXEpisodeStream(ctx context.Context, seriesSlug str
 	if err != nil {
 		return domain.PlaybackInfo{}, fmt.Errorf("creating claim request: %w", err)
 	}
-	claimReq.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+	claimReq.Header.Set("User-Agent", ua)
 	claimReq.Header.Set("Referer", pageURL)
 	claimReq.Header.Set("Content-Type", "application/json")
 	claimReq.Header.Set("Origin", baseMirror)
@@ -1139,7 +1177,7 @@ func (r *Resolver) ResolveIDLIXEpisodeStream(ctx context.Context, seriesSlug str
 	if err != nil {
 		return domain.PlaybackInfo{}, fmt.Errorf("creating redeem request: %w", err)
 	}
-	redeemReq.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+	redeemReq.Header.Set("User-Agent", ua)
 	redeemReq.Header.Set("Referer", pageURL)
 	redeemReq.Header.Set("Content-Type", "application/json")
 	redeemReq.Header.Set("Origin", baseMirror)

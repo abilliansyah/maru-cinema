@@ -1,0 +1,2157 @@
+=== internal/config/config.go ===
+// Package config reads runtime configuration from the environment.
+// It is infrastructure: nothing inner depends on it, and it knows no business rules.
+package config
+
+import (
+	"bufio"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+)
+
+// Config holds all runtime settings.
+type Config struct {
+	Addr              string
+	MySQLDSN          string
+	AdminKey          string
+	AllowedOrigins    []string
+	SyncIntervalHours int
+	SMTPHost          string
+	SMTPPort          int
+	SMTPUser          string
+	SMTPPass          string
+	MailFrom          string
+	AppBaseURL        string
+	CookieSecure      bool
+}
+
+// Load reads configuration by first attempting to load .env files if present,
+// then parsing environment variables via LoadFromEnv.
+func Load() (Config, error) {
+	loadDotEnv(".env", "../.env", "../../.env")
+	return LoadFromEnv()
+}
+
+// LoadFromEnv reads configuration directly from environment variables,
+// enforcing required fields and applying safe defaults without disk side-effects.
+func LoadFromEnv() (Config, error) {
+	cfg := Config{
+		Addr:              env("ADDR", ":8080"),
+		MySQLDSN:          os.Getenv("MYSQL_DSN"),
+		AdminKey:          os.Getenv("ADMIN_KEY"),
+		AllowedOrigins:    splitAndTrim(env("ALLOWED_ORIGINS", "http://localhost:3000")),
+		SyncIntervalHours: parseNonNegativeIntEnv("SYNC_INTERVAL_HOURS", 6),
+		SMTPHost:          env("SMTP_HOST", "localhost"),
+		SMTPPort:          parsePositiveIntEnv("SMTP_PORT", 1025),
+		SMTPUser:          strings.TrimSpace(os.Getenv("SMTP_USER")),
+		SMTPPass:          os.Getenv("SMTP_PASS"),
+		MailFrom:          env("MAIL_FROM", "MARU Cinema <no-reply@maru.local>"),
+		AppBaseURL:        env("APP_BASE_URL", "http://localhost:3000"),
+		CookieSecure:      strings.TrimSpace(os.Getenv("COOKIE_SECURE")) == "true",
+	}
+	if cfg.MySQLDSN == "" {
+		return Config{}, fmt.Errorf("MYSQL_DSN is required")
+	}
+	if cfg.AdminKey == "" {
+		return Config{}, fmt.Errorf("ADMIN_KEY is required")
+	}
+	return cfg, nil
+}
+
+// loadDotEnv reads key=value pairs from the first existing file among filenames
+// and populates os environment variables that are not already set.
+func loadDotEnv(filenames ...string) {
+	for _, filename := range filenames {
+		f, err := os.Open(filename)
+		if err != nil {
+			continue
+		}
+		defer f.Close()
+
+		scanner := bufio.NewScanner(f)
+		for scanner.Scan() {
+			line := strings.TrimSpace(scanner.Text())
+			if line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
+			parts := strings.SplitN(line, "=", 2)
+			if len(parts) != 2 {
+				continue
+			}
+			key := strings.TrimSpace(parts[0])
+			val := strings.TrimSpace(parts[1])
+			if len(val) >= 2 && ((val[0] == '"' && val[len(val)-1] == '"') || (val[0] == '\'' && val[len(val)-1] == '\'')) {
+				val = val[1 : len(val)-1]
+			}
+			if os.Getenv(key) == "" {
+				_ = os.Setenv(key, val)
+			}
+		}
+		return
+	}
+}
+
+func env(key, fallback string) string {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+		return v
+	}
+	return fallback
+}
+
+func splitAndTrim(csv string) []string {
+	parts := strings.Split(csv, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if trimmed := strings.TrimSpace(p); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
+}
+
+func parseNonNegativeIntEnv(key string, fallback int) int {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return fallback
+	}
+	v, err := strconv.Atoi(raw)
+	if err != nil || v < 0 {
+		return fallback
+	}
+	return v
+}
+
+func parsePositiveIntEnv(key string, fallback int) int {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return fallback
+	}
+	v, err := strconv.Atoi(raw)
+	if err != nil || v <= 0 {
+		return fallback
+	}
+	return v
+}
+
+=== internal/idlix/cookies.go ===
+package idlix
+
+import (
+	"net"
+	"net/http"
+	"net/url"
+	"strings"
+)
+
+// ParseCookieString parses cookie header string into []*http.Cookie.
+// Format: "cookie1=value1; cookie2=value2; cookie3=value3"
+func ParseCookieString(cookieStr string, targetURL *url.URL) []*http.Cookie {
+	var cookies []*http.Cookie
+	host := ""
+	isHTTPS := false
+	if targetURL != nil {
+		host = targetURL.Hostname()
+		isHTTPS = strings.EqualFold(targetURL.Scheme, "https")
+	}
+	useDomainAttr := host != "" && net.ParseIP(host) == nil && strings.Contains(host, ".")
+
+	parts := strings.Split(cookieStr, ";")
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		kv := strings.SplitN(part, "=", 2)
+		if len(kv) == 2 {
+			name := strings.TrimSpace(kv[0])
+			if name == "" {
+				continue
+			}
+			domain := ""
+			if useDomainAttr && !strings.HasPrefix(name, "__Host-") {
+				domain = host
+			}
+			cookies = append(cookies, &http.Cookie{
+				Name:   name,
+				Value:  strings.TrimSpace(kv[1]),
+				Path:   "/",
+				Domain: domain,
+				Secure: isHTTPS && (strings.HasPrefix(name, "__Host-") || strings.HasPrefix(name, "__Secure-")),
+			})
+		}
+	}
+	return cookies
+}
+
+=== internal/idlix/resolver.go ===
+package idlix
+
+import (
+	"bytes"
+	"context"
+	"crypto/tls"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"net/http/cookiejar"
+	"net/url"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/abilliansyah/film-api/internal/domain"
+)
+
+const (
+	maxCacheEntries        = 1000
+	idlixCookiesSettingKey = "idlix_cookies"
+	cookieStoreTimeout     = 3 * time.Second
+	maxErrorBodyReadBytes  = 512
+	maxErrorSnippetChars   = 180
+	maxStoredCookieErrLen  = 200
+
+	CookieHealthUnconfigured = "unconfigured"
+	CookieHealthUntested     = "untested"
+	CookieHealthValid        = "valid"
+	CookieHealthExpired      = "expired"
+	CookieHealthError        = "error"
+)
+
+// CookieStatus describes the configuration and runtime health of IDLIX session cookies.
+type CookieStatus struct {
+	Configured    bool       `json:"configured"`
+	Length        int        `json:"length"`
+	HealthStatus  string     `json:"health_status"`
+	LastCheckedAt *time.Time `json:"last_checked_at,omitempty"`
+	LastError     string     `json:"last_error,omitempty"`
+}
+
+// CookieTestResult holds the outcome of a read-only cookie health probe against the active mirror.
+type CookieTestResult struct {
+	OK           bool      `json:"ok"`
+	HealthStatus string    `json:"health_status"`
+	HTTPStatus   int       `json:"http_status"`
+	ActiveMirror string    `json:"active_mirror"`
+	Message      string    `json:"message"`
+	CheckedAt    time.Time `json:"checked_at"`
+}
+
+// CookiePersistence abstracts persistent key-value storage for IDLIX session cookies.
+type CookiePersistence interface {
+	GetSetting(ctx context.Context, key string) (string, error)
+	SetSetting(ctx context.Context, key, val string) error
+	DeleteSetting(ctx context.Context, key string) error
+}
+
+// idlixStreamEntry stores active streaming URLs with expiration.
+type idlixStreamEntry struct {
+	url       string
+	subtitles []domain.Subtitle
+	expiresAt time.Time
+}
+
+// Resolver handles authentication, negotiation, and stream retrieval from IDLIX endpoints.
+type Resolver struct {
+	mu             sync.RWMutex
+	cache          map[string]idlixStreamEntry
+	inflight       map[string]chan struct{}
+	premiumCookies string
+	cookieGen      uint64
+	cookieHealth   string
+	lastCheckedAt  *time.Time
+	lastCookieErr  string
+	mirrors        *MirrorManager
+	store          CookiePersistence
+}
+
+// NewResolver constructs a new IDLIX stream resolver without persistent cookie storage.
+func NewResolver(mirrors *MirrorManager) *Resolver {
+	return NewResolverWithStore(mirrors, nil)
+}
+
+// NewResolverWithStore constructs a new IDLIX stream resolver and loads persisted cookies if store is non-nil.
+func NewResolverWithStore(mirrors *MirrorManager, store CookiePersistence) *Resolver {
+	r := &Resolver{
+		cache:        make(map[string]idlixStreamEntry),
+		inflight:     make(map[string]chan struct{}),
+		cookieHealth: CookieHealthUnconfigured,
+		mirrors:      mirrors,
+		store:        store,
+	}
+
+	if store != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), cookieStoreTimeout)
+		defer cancel()
+
+		val, err := store.GetSetting(ctx, idlixCookiesSettingKey)
+		if err != nil {
+			log.Printf("[IDLIX] Warning: failed to load persisted cookies: %v", err)
+		} else if trimmed := strings.TrimSpace(val); trimmed != "" {
+			r.premiumCookies = trimmed
+			r.cookieGen = 1
+			r.cookieHealth = CookieHealthUntested
+			log.Printf("[IDLIX] Loaded persisted cookies (length: %d chars)", len(trimmed))
+		}
+	}
+
+	return r
+}
+
+func (r *Resolver) pruneExpiredCacheLocked(now time.Time) {
+	for k, e := range r.cache {
+		if now.After(e.expiresAt) {
+			delete(r.cache, k)
+		}
+	}
+}
+
+func (r *Resolver) setCacheLocked(key string, entry idlixStreamEntry) {
+	r.pruneExpiredCacheLocked(time.Now())
+
+	if _, exists := r.cache[key]; !exists {
+		for len(r.cache) >= maxCacheEntries {
+			var oldestKey string
+			var oldestExp time.Time
+			first := true
+			for k, e := range r.cache {
+				if first || e.expiresAt.Before(oldestExp) {
+					oldestKey = k
+					oldestExp = e.expiresAt
+					first = false
+				}
+			}
+			delete(r.cache, oldestKey)
+		}
+	}
+
+	r.cache[key] = entry
+}
+
+// SetPremiumCookies sets IDLIX Premium authentication cookies for 1080p streams.
+// Cookie format: "cookie1=value1; cookie2=value2; cookie3=value3"
+func (r *Resolver) SetPremiumCookies(cookieString string) {
+	trimmed := strings.TrimSpace(cookieString)
+
+	r.mu.Lock()
+	r.premiumCookies = trimmed
+	r.cookieGen++
+	r.lastCheckedAt = nil
+	r.lastCookieErr = ""
+	if trimmed != "" {
+		r.cookieHealth = CookieHealthUntested
+	} else {
+		r.cookieHealth = CookieHealthUnconfigured
+	}
+	r.mu.Unlock()
+
+	log.Printf("[IDLIX] Premium cookies configured (length: %d chars)", len(trimmed))
+
+	if r.store != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), cookieStoreTimeout)
+		defer cancel()
+		if err := r.store.SetSetting(ctx, idlixCookiesSettingKey, trimmed); err != nil {
+			log.Printf("[IDLIX] Warning: failed to persist cookies: %v", err)
+		}
+	}
+}
+
+// GetCookiesStatus reports whether session/premium cookies are configured without exposing raw values.
+func (r *Resolver) GetCookiesStatus() (bool, int) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.premiumCookies != "", len(r.premiumCookies)
+}
+
+// GetCookieDetails returns configuration and runtime health metadata for IDLIX cookies.
+func (r *Resolver) GetCookieDetails() CookieStatus {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	configured := r.premiumCookies != ""
+	health := r.cookieHealth
+	if !configured {
+		health = CookieHealthUnconfigured
+	} else if health == "" || health == CookieHealthUnconfigured {
+		health = CookieHealthUntested
+	}
+
+	var checkedCopy *time.Time
+	if r.lastCheckedAt != nil {
+		t := *r.lastCheckedAt
+		checkedCopy = &t
+	}
+
+	return CookieStatus{
+		Configured:    configured,
+		Length:        len(r.premiumCookies),
+		HealthStatus:  health,
+		LastCheckedAt: checkedCopy,
+		LastError:     r.lastCookieErr,
+	}
+}
+
+// ClearPremiumCookies removes stored IDLIX session/premium cookies.
+func (r *Resolver) ClearPremiumCookies() {
+	r.mu.Lock()
+	r.premiumCookies = ""
+	r.cookieGen++
+	r.cookieHealth = CookieHealthUnconfigured
+	r.lastCheckedAt = nil
+	r.lastCookieErr = ""
+	r.mu.Unlock()
+
+	log.Printf("[IDLIX] Premium cookies cleared")
+
+	if r.store != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), cookieStoreTimeout)
+		defer cancel()
+		if err := r.store.DeleteSetting(ctx, idlixCookiesSettingKey); err != nil {
+			log.Printf("[IDLIX] Warning: failed to delete persisted cookies: %v", err)
+		}
+	}
+}
+
+func sanitizeSingleLine(s string, maxLen int) string {
+	collapsed := strings.Join(strings.Fields(s), " ")
+	if maxLen > 0 && len(collapsed) > maxLen {
+		return collapsed[:maxLen]
+	}
+	return collapsed
+}
+
+func readErrorSnippet(body io.Reader) string {
+	if body == nil {
+		return ""
+	}
+	raw, err := io.ReadAll(io.LimitReader(body, maxErrorBodyReadBytes))
+	if err != nil || len(raw) == 0 {
+		return ""
+	}
+	return sanitizeSingleLine(string(raw), maxErrorSnippetChars)
+}
+
+func classifyUpstreamError(stage string, statusCode int, body io.Reader) (err error, isAuthErr bool, summary string) {
+	snippet := readErrorSnippet(body)
+	if snippet != "" {
+		summary = fmt.Sprintf("%s HTTP %d: %s", stage, statusCode, snippet)
+	} else {
+		summary = fmt.Sprintf("%s HTTP %d", stage, statusCode)
+	}
+
+	lowerSnippet := strings.ToLower(snippet)
+	isAuthErr = statusCode == http.StatusUnauthorized ||
+		statusCode == http.StatusForbidden ||
+		strings.Contains(lowerSnippet, "verification_required")
+
+	if isAuthErr {
+		return fmt.Errorf("%w: %s", domain.ErrUpstreamSessionExpired, summary), true, summary
+	}
+	return errors.New(summary), false, summary
+}
+
+func (r *Resolver) recordCookieHealth(gen uint64, status, errMsg string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if gen != r.cookieGen {
+		return
+	}
+	if r.premiumCookies == "" {
+		r.cookieHealth = CookieHealthUnconfigured
+		r.lastCookieErr = ""
+		return
+	}
+	now := time.Now()
+	r.lastCheckedAt = &now
+	r.cookieHealth = status
+	if status == CookieHealthValid {
+		r.lastCookieErr = ""
+	} else {
+		r.lastCookieErr = sanitizeSingleLine(errMsg, maxStoredCookieErrLen)
+	}
+}
+
+func extractSampleMovieID(raw []byte) string {
+	var list []idlixMovieMeta
+	if err := json.Unmarshal(raw, &list); err == nil {
+		return pickMovieID(list)
+	}
+	var wrapped struct {
+		Movies []idlixMovieMeta `json:"movies"`
+		Data   []idlixMovieMeta `json:"data"`
+		Items  []idlixMovieMeta `json:"items"`
+	}
+	if err := json.Unmarshal(raw, &wrapped); err == nil {
+		for _, candidate := range [][]idlixMovieMeta{wrapped.Movies, wrapped.Data, wrapped.Items} {
+			if id := pickMovieID(candidate); id != "" {
+				return id
+			}
+		}
+	}
+	return ""
+}
+
+func pickMovieID(items []idlixMovieMeta) string {
+	var fallback string
+	for _, m := range items {
+		id := strings.TrimSpace(m.ID)
+		if id == "" {
+			continue
+		}
+		if m.HasVideo {
+			return id
+		}
+		if fallback == "" {
+			fallback = id
+		}
+	}
+	return fallback
+}
+
+// TestCookies performs a fast, read-only check against the active IDLIX mirror's play-info
+// endpoint using the currently configured cookies (never bypassing verification gates).
+func (r *Resolver) TestCookies(ctx context.Context) CookieTestResult {
+	checkedAt := time.Now()
+	if r.mirrors == nil {
+		return CookieTestResult{
+			OK:           false,
+			HealthStatus: CookieHealthError,
+			Message:      "Mirror manager belum dikonfigurasi.",
+			CheckedAt:    checkedAt,
+		}
+	}
+
+	baseMirror := strings.TrimRight(strings.TrimSpace(r.mirrors.GetActiveMirror()), "/")
+	if baseMirror == "" {
+		return CookieTestResult{
+			OK:           false,
+			HealthStatus: CookieHealthError,
+			Message:      "Tidak ada mirror IDLIX aktif yang tersedia.",
+			CheckedAt:    checkedAt,
+		}
+	}
+
+	r.mu.RLock()
+	premCookies := r.premiumCookies
+	gen := r.cookieGen
+	r.mu.RUnlock()
+
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{
+		Timeout:   15 * time.Second,
+		Jar:       jar,
+		Transport: newResolverTransport(),
+	}
+	if premCookies != "" {
+		if idlixURL, err := url.Parse(baseMirror); err == nil {
+			jar.SetCookies(idlixURL, ParseCookieString(premCookies, idlixURL))
+		}
+	}
+
+	moviesURL := fmt.Sprintf("%s/api/movies?page=1", baseMirror)
+	moviesReq, err := http.NewRequestWithContext(ctx, http.MethodGet, moviesURL, nil)
+	if err != nil {
+		return CookieTestResult{
+			OK:           false,
+			HealthStatus: CookieHealthError,
+			ActiveMirror: baseMirror,
+			Message:      "Gagal menyiapkan permintaan uji katalog mirror.",
+			CheckedAt:    checkedAt,
+		}
+	}
+	moviesReq.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
+	moviesReq.Header.Set("Accept", "application/json, text/plain, */*")
+
+	moviesResp, err := client.Do(moviesReq)
+	if err != nil {
+		return CookieTestResult{
+			OK:           false,
+			HealthStatus: CookieHealthError,
+			ActiveMirror: baseMirror,
+			Message:      fmt.Sprintf("Gagal menghubungi mirror aktif (%s): %v", baseMirror, err),
+			CheckedAt:    checkedAt,
+		}
+	}
+	moviesBody, _ := io.ReadAll(io.LimitReader(moviesResp.Body, 256*1024))
+	moviesResp.Body.Close()
+
+	if moviesResp.StatusCode != http.StatusOK {
+		return CookieTestResult{
+			OK:           false,
+			HealthStatus: CookieHealthError,
+			HTTPStatus:   moviesResp.StatusCode,
+			ActiveMirror: baseMirror,
+			Message:      fmt.Sprintf("Mirror aktif mengembalikan HTTP %d saat mengambil sampel film.", moviesResp.StatusCode),
+			CheckedAt:    checkedAt,
+		}
+	}
+
+	sampleID := extractSampleMovieID(moviesBody)
+	if sampleID == "" {
+		return CookieTestResult{
+			OK:           false,
+			HealthStatus: CookieHealthError,
+			HTTPStatus:   moviesResp.StatusCode,
+			ActiveMirror: baseMirror,
+			Message:      "Tidak dapat menemukan sampel film pada mirror aktif untuk menguji sesi.",
+			CheckedAt:    checkedAt,
+		}
+	}
+
+	playInfoURL := fmt.Sprintf("%s/api/watch/play-info/movie/%s", baseMirror, sampleID)
+	infoReq, err := http.NewRequestWithContext(ctx, http.MethodGet, playInfoURL, nil)
+	if err != nil {
+		return CookieTestResult{
+			OK:           false,
+			HealthStatus: CookieHealthError,
+			ActiveMirror: baseMirror,
+			Message:      "Gagal menyiapkan permintaan uji play-info.",
+			CheckedAt:    checkedAt,
+		}
+	}
+	infoReq.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
+	infoReq.Header.Set("Referer", fmt.Sprintf("%s/", baseMirror))
+	infoReq.Header.Set("Accept", "application/json, text/plain, */*")
+
+	infoResp, err := client.Do(infoReq)
+	if err != nil {
+		return CookieTestResult{
+			OK:           false,
+			HealthStatus: CookieHealthError,
+			ActiveMirror: baseMirror,
+			Message:      fmt.Sprintf("Gagal menguji endpoint play-info: %v", err),
+			CheckedAt:    checkedAt,
+		}
+	}
+	defer infoResp.Body.Close()
+
+	if infoResp.StatusCode != http.StatusOK {
+		_, isAuthErr, summary := classifyUpstreamError("play-info", infoResp.StatusCode, infoResp.Body)
+		if isAuthErr {
+			r.recordCookieHealth(gen, CookieHealthExpired, summary)
+			msg := fmt.Sprintf("Cookie sesi ditolak oleh mirror %s (HTTP %d). Silakan ambil cookie baru dari browser.", baseMirror, infoResp.StatusCode)
+			if premCookies == "" {
+				msg = fmt.Sprintf("Sesi tanpa cookie ditolak oleh mirror %s (HTTP %d). Silakan masukkan cookie sesi dari browser.", baseMirror, infoResp.StatusCode)
+			}
+			return CookieTestResult{
+				OK:           false,
+				HealthStatus: CookieHealthExpired,
+				HTTPStatus:   infoResp.StatusCode,
+				ActiveMirror: baseMirror,
+				Message:      msg,
+				CheckedAt:    checkedAt,
+			}
+		}
+		return CookieTestResult{
+			OK:           false,
+			HealthStatus: CookieHealthError,
+			HTTPStatus:   infoResp.StatusCode,
+			ActiveMirror: baseMirror,
+			Message:      fmt.Sprintf("Mirror %s mengembalikan gangguan sementara (%s).", baseMirror, summary),
+			CheckedAt:    checkedAt,
+		}
+	}
+
+	rawInfo, err := io.ReadAll(io.LimitReader(infoResp.Body, 32*1024))
+	if err != nil {
+		return CookieTestResult{
+			OK:           false,
+			HealthStatus: CookieHealthError,
+			HTTPStatus:   infoResp.StatusCode,
+			ActiveMirror: baseMirror,
+			Message:      "Gagal membaca respons play-info dari mirror aktif.",
+			CheckedAt:    checkedAt,
+		}
+	}
+	if strings.Contains(strings.ToLower(string(rawInfo)), "verification_required") {
+		summary := "play-info 200: VERIFICATION_REQUIRED"
+		r.recordCookieHealth(gen, CookieHealthExpired, summary)
+		return CookieTestResult{
+			OK:           false,
+			HealthStatus: CookieHealthExpired,
+			HTTPStatus:   infoResp.StatusCode,
+			ActiveMirror: baseMirror,
+			Message:      fmt.Sprintf("Mirror %s meminta verifikasi sesi (VERIFICATION_REQUIRED). Silakan perbarui cookie dari browser.", baseMirror),
+			CheckedAt:    checkedAt,
+		}
+	}
+
+	var info idlixPlayInfo
+	if err := json.Unmarshal(rawInfo, &info); err != nil || strings.TrimSpace(info.GateToken) == "" {
+		return CookieTestResult{
+			OK:           false,
+			HealthStatus: CookieHealthError,
+			HTTPStatus:   infoResp.StatusCode,
+			ActiveMirror: baseMirror,
+			Message:      "Respons play-info tidak memuat token sesi yang valid.",
+			CheckedAt:    checkedAt,
+		}
+	}
+
+	r.recordCookieHealth(gen, CookieHealthValid, "")
+	msg := fmt.Sprintf("Cookie sesi valid dan diterima oleh mirror %s.", baseMirror)
+	if premCookies == "" {
+		msg = fmt.Sprintf("Sesi tamu diterima oleh mirror %s tanpa cookie tambahan.", baseMirror)
+	}
+	return CookieTestResult{
+		OK:           true,
+		HealthStatus: CookieHealthValid,
+		HTTPStatus:   infoResp.StatusCode,
+		ActiveMirror: baseMirror,
+		Message:      msg,
+		CheckedAt:    checkedAt,
+	}
+}
+
+type idlixMovieMeta struct {
+	ID       string `json:"id"`
+	Title    string `json:"title"`
+	Slug     string `json:"slug"`
+	HasVideo bool   `json:"hasVideo"`
+}
+
+type idlixPlayInfo struct {
+	Kind      string `json:"kind"`
+	GateToken string `json:"gateToken"`
+	ServerNow int64  `json:"serverNow"`
+	UnlockAt  int64  `json:"unlockAt"`
+}
+
+type idlixClaimResponse struct {
+	Kind      string `json:"kind"`
+	Claim     string `json:"claim"`
+	RedeemURL string `json:"redeemUrl"`
+	VideoID   string `json:"videoId"`
+	Title     string `json:"title"`
+}
+
+type idlixRawSubtitle struct {
+	Label string `json:"label"`
+	Lang  string `json:"lang"`
+	Path  string `json:"path"`
+}
+
+type idlixRedeemResponse struct {
+	Code      string             `json:"code"`
+	URL       string             `json:"url"`
+	Subtitles []idlixRawSubtitle `json:"subtitles"`
+	ExpiresAt int64              `json:"expiresAt"`
+}
+
+func newResolverTransport() *http.Transport {
+	return &http.Transport{
+		MaxIdleConns:        10,
+		IdleConnTimeout:     30 * time.Second,
+		DisableCompression: false,
+		TLSClientConfig: &tls.Config{
+			InsecureSkipVerify: true,
+		},
+	}
+}
+
+// PrewarmFilms starts background goroutines to resolve and cache streams for the provided slugs.
+func (r *Resolver) PrewarmFilms(slugs []string) {
+	go func() {
+		log.Printf("[IDLIX Prewarm] Background pre-warming initiated for %d film(s)...", len(slugs))
+		sem := make(chan struct{}, 3)
+
+		for _, s := range slugs {
+			r.mu.RLock()
+			entry, found := r.cache[s]
+			valid := found && time.Now().Before(entry.expiresAt.Add(-5*time.Minute))
+			r.mu.RUnlock()
+			if valid {
+				continue
+			}
+
+			sem <- struct{}{}
+			go func(slug string) {
+				defer func() { <-sem }()
+				pCtx, cancel := context.WithTimeout(context.Background(), 50*time.Second)
+				defer cancel()
+
+				info, err := r.ResolveIDLIXStream(pCtx, slug)
+				if err != nil {
+					log.Printf("[IDLIX Prewarm] %s: %v", slug, err)
+				} else {
+					log.Printf("[IDLIX Prewarm] Ready: %s -> %s...", slug, info.URL[:min(45, len(info.URL))])
+				}
+			}(s)
+		}
+	}()
+}
+
+// ResolveIDLIXStream performs the complete Pentos stream negotiation to obtain the authentic HLS stream URL and subtitles.
+func (r *Resolver) ResolveIDLIXStream(ctx context.Context, slug string) (domain.PlaybackInfo, error) {
+	// 1. Check existing valid cache
+	r.mu.RLock()
+	if entry, found := r.cache[slug]; found {
+		if time.Now().Before(entry.expiresAt.Add(-5 * time.Minute)) {
+			r.mu.RUnlock()
+			log.Printf("[IDLIX] Cache hit for slug %s", slug)
+			return domain.PlaybackInfo{URL: entry.url, Subtitles: entry.subtitles}, nil
+		}
+	}
+	r.mu.RUnlock()
+
+	// 2. In-flight request deduplication
+	r.mu.Lock()
+	if ch, active := r.inflight[slug]; active {
+		r.mu.Unlock()
+		log.Printf("[IDLIX] Waiting for in-flight resolution of %s...", slug)
+		select {
+		case <-ch:
+			r.mu.RLock()
+			entry := r.cache[slug]
+			r.mu.RUnlock()
+			if entry.url != "" {
+				return domain.PlaybackInfo{URL: entry.url, Subtitles: entry.subtitles}, nil
+			}
+			return domain.PlaybackInfo{}, errors.New("in-flight stream resolution failed")
+		case <-ctx.Done():
+			return domain.PlaybackInfo{}, ctx.Err()
+		}
+	}
+
+	doneChan := make(chan struct{})
+	r.inflight[slug] = doneChan
+	r.mu.Unlock()
+
+	defer func() {
+		r.mu.Lock()
+		delete(r.inflight, slug)
+		close(doneChan)
+		r.mu.Unlock()
+	}()
+
+	log.Printf("[IDLIX] Resolving genuine movie stream for slug: %s", slug)
+
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{
+		Timeout:   45 * time.Second,
+		Jar:       jar,
+		Transport: newResolverTransport(),
+	}
+
+	baseMirror := r.mirrors.GetActiveMirror()
+
+	r.mu.RLock()
+	premCookies := r.premiumCookies
+	cookieGen := r.cookieGen
+	r.mu.RUnlock()
+	if premCookies != "" {
+		idlixURL, _ := url.Parse(baseMirror)
+		cookies := ParseCookieString(premCookies, idlixURL)
+		jar.SetCookies(idlixURL, cookies)
+		log.Printf("[IDLIX] Using Premium authentication for %s (%d cookies)", slug, len(cookies))
+	}
+
+	candidateSlugs := buildCandidateSlugs(slug)
+
+	var meta idlixMovieMeta
+	var pageURL string
+	var metaResolved bool
+
+	for _, trySlug := range candidateSlugs {
+		pageURL = fmt.Sprintf("%s/movie/%s?play=1", baseMirror, trySlug)
+
+		// Step 0: Warm session cookie
+		pageReq, err := http.NewRequestWithContext(ctx, http.MethodGet, pageURL, nil)
+		if err != nil {
+			continue
+		}
+		pageReq.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
+		pageReq.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+		if resp, err := client.Do(pageReq); err == nil {
+			resp.Body.Close()
+		}
+
+		// Step 1: Try JSON metadata API
+		metaURL := fmt.Sprintf("%s/api/movies/%s", baseMirror, trySlug)
+		metaReq, err := http.NewRequestWithContext(ctx, http.MethodGet, metaURL, nil)
+		if err != nil {
+			continue
+		}
+		metaReq.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
+		metaReq.Header.Set("Referer", pageURL)
+		metaReq.Header.Set("Accept", "application/json, text/plain, */*")
+
+		metaResp, err := client.Do(metaReq)
+		if err != nil {
+			r.mirrors.ReportFailure(baseMirror)
+			continue
+		}
+
+		if metaResp.StatusCode == http.StatusOK {
+			if err := json.NewDecoder(metaResp.Body).Decode(&meta); err == nil && meta.ID != "" {
+				metaResp.Body.Close()
+				if trySlug != slug {
+					log.Printf("[IDLIX] Slug '%s' not found, resolved via alternative '%s'", slug, trySlug)
+				}
+				metaResolved = true
+				break
+			}
+		}
+		metaResp.Body.Close()
+	}
+
+	if !metaResolved {
+		for _, trySlug := range candidateSlugs {
+			htmlURL := fmt.Sprintf("%s/movie/%s", baseMirror, trySlug)
+			htmlMeta, err := extractMetaFromHTML(ctx, client, htmlURL)
+			if err == nil && htmlMeta.ID != "" {
+				meta = htmlMeta
+				pageURL = htmlURL + "?play=1"
+				metaResolved = true
+				log.Printf("[IDLIX] Resolved via HTML scraping for slug '%s' -> ID=%s", trySlug, meta.ID)
+				break
+			}
+		}
+	}
+
+	if !metaResolved || meta.ID == "" {
+		return domain.PlaybackInfo{}, fmt.Errorf("film '%s' not found on IDLIX (metadata 404)", slug)
+	}
+	if !meta.HasVideo {
+		return domain.PlaybackInfo{}, errors.New("this film does not have an available video stream on IDLIX")
+	}
+
+	// Step 2: Get play-info session
+	playInfoURL := fmt.Sprintf("%s/api/watch/play-info/movie/%s", baseMirror, meta.ID)
+	infoReq, err := http.NewRequestWithContext(ctx, http.MethodGet, playInfoURL, nil)
+	if err != nil {
+		return domain.PlaybackInfo{}, fmt.Errorf("creating play-info request: %w", err)
+	}
+	infoReq.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
+	infoReq.Header.Set("Referer", pageURL)
+	infoReq.Header.Set("Accept", "application/json, text/plain, */*")
+
+	infoResp, err := client.Do(infoReq)
+	if err != nil {
+		r.mirrors.ReportFailure(baseMirror)
+		return domain.PlaybackInfo{}, fmt.Errorf("fetching play-info: %w", err)
+	}
+	defer infoResp.Body.Close()
+
+	if infoResp.StatusCode != http.StatusOK {
+		if infoResp.StatusCode >= 500 {
+			r.mirrors.ReportFailure(baseMirror)
+		}
+		classifiedErr, isAuthErr, summary := classifyUpstreamError("play-info", infoResp.StatusCode, infoResp.Body)
+		if isAuthErr {
+			r.recordCookieHealth(cookieGen, CookieHealthExpired, summary)
+		}
+		return domain.PlaybackInfo{}, classifiedErr
+	}
+
+	var info idlixPlayInfo
+	if err := json.NewDecoder(infoResp.Body).Decode(&info); err != nil {
+		return domain.PlaybackInfo{}, fmt.Errorf("decoding play-info: %w", err)
+	}
+	if strings.TrimSpace(info.GateToken) != "" {
+		r.recordCookieHealth(cookieGen, CookieHealthValid, "")
+	}
+
+	// Step 3: Wait for unlock countdown if needed
+	diffMs := info.UnlockAt - info.ServerNow
+	if diffMs > 0 {
+		waitDuration := time.Duration(diffMs+500) * time.Millisecond
+		if waitDuration > 16*time.Second {
+			waitDuration = 16 * time.Second
+		}
+		log.Printf("[IDLIX] Waiting %v for stream gate unlock (%s)...", waitDuration, slug)
+		select {
+		case <-ctx.Done():
+			return domain.PlaybackInfo{}, ctx.Err()
+		case <-time.After(waitDuration):
+		}
+	}
+
+	// Step 4: Claim session
+	claimURL := fmt.Sprintf("%s/api/watch/session/claim", baseMirror)
+	claimPayload, _ := json.Marshal(map[string]interface{}{
+		"gateToken": info.GateToken,
+	})
+
+	claimReq, err := http.NewRequestWithContext(ctx, http.MethodPost, claimURL, bytes.NewBuffer(claimPayload))
+	if err != nil {
+		return domain.PlaybackInfo{}, fmt.Errorf("creating claim request: %w", err)
+	}
+	claimReq.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
+	claimReq.Header.Set("Referer", pageURL)
+	claimReq.Header.Set("Content-Type", "application/json")
+	claimReq.Header.Set("Origin", baseMirror)
+
+	claimResp, err := client.Do(claimReq)
+	if err != nil {
+		r.mirrors.ReportFailure(baseMirror)
+		return domain.PlaybackInfo{}, fmt.Errorf("claiming session: %w", err)
+	}
+	defer claimResp.Body.Close()
+
+	if claimResp.StatusCode != http.StatusOK {
+		classifiedErr, isAuthErr, summary := classifyUpstreamError("claim session", claimResp.StatusCode, claimResp.Body)
+		if isAuthErr {
+			r.recordCookieHealth(cookieGen, CookieHealthExpired, summary)
+		}
+		return domain.PlaybackInfo{}, classifiedErr
+	}
+
+	var claim idlixClaimResponse
+	if err := json.NewDecoder(claimResp.Body).Decode(&claim); err != nil {
+		return domain.PlaybackInfo{}, fmt.Errorf("decoding claim response: %w", err)
+	}
+
+	// Step 5: Redeem session to acquire actual stream HLS playlist
+	redeemURL := fmt.Sprintf("%s/api%s", baseMirror, claim.RedeemURL)
+	redeemPayload, _ := json.Marshal(map[string]interface{}{
+		"claim": claim.Claim,
+		"mode":  "browser",
+	})
+
+	redeemReq, err := http.NewRequestWithContext(ctx, http.MethodPost, redeemURL, bytes.NewBuffer(redeemPayload))
+	if err != nil {
+		return domain.PlaybackInfo{}, fmt.Errorf("creating redeem request: %w", err)
+	}
+	redeemReq.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
+	redeemReq.Header.Set("Referer", pageURL)
+	redeemReq.Header.Set("Content-Type", "application/json")
+	redeemReq.Header.Set("Origin", baseMirror)
+
+	redeemResp, err := client.Do(redeemReq)
+	if err != nil {
+		return domain.PlaybackInfo{}, fmt.Errorf("redeeming session: %w", err)
+	}
+	defer redeemResp.Body.Close()
+
+	if redeemResp.StatusCode != http.StatusOK {
+		classifiedErr, isAuthErr, summary := classifyUpstreamError("redeem session", redeemResp.StatusCode, redeemResp.Body)
+		if isAuthErr {
+			r.recordCookieHealth(cookieGen, CookieHealthExpired, summary)
+		}
+		return domain.PlaybackInfo{}, classifiedErr
+	}
+
+	var redeem idlixRedeemResponse
+	if err := json.NewDecoder(redeemResp.Body).Decode(&redeem); err != nil {
+		return domain.PlaybackInfo{}, fmt.Errorf("decoding redeem response: %w", err)
+	}
+
+	if redeem.URL == "" {
+		return domain.PlaybackInfo{}, errors.New("empty stream URL returned from redeem")
+	}
+
+	exp := time.Now().Add(1 * time.Hour)
+	if redeem.ExpiresAt > 0 {
+		exp = time.Unix(redeem.ExpiresAt, 0)
+	}
+
+	var subs []domain.Subtitle
+	for _, rawSub := range redeem.Subtitles {
+		if rawSub.Path != "" {
+			isDefault := strings.ToLower(rawSub.Lang) == "id" || strings.Contains(strings.ToLower(rawSub.Label), "indo")
+			subs = append(subs, domain.Subtitle{
+				Label:   rawSub.Label,
+				Lang:    rawSub.Lang,
+				Src:     rawSub.Path,
+				Default: isDefault,
+			})
+		}
+	}
+
+	r.mu.Lock()
+	r.setCacheLocked(slug, idlixStreamEntry{
+		url:       redeem.URL,
+		subtitles: subs,
+		expiresAt: exp,
+	})
+	r.mu.Unlock()
+
+	log.Printf("[IDLIX] Successfully resolved stream for %s: %s (expires: %v, %d subtitles)", slug, redeem.URL, exp, len(subs))
+	return domain.PlaybackInfo{URL: redeem.URL, Subtitles: subs}, nil
+}
+
+func buildCandidateSlugs(slug string) []string {
+	candidates := []string{slug}
+	re := regexp.MustCompile(`^(.+)-(\d{4})$`)
+	if m := re.FindStringSubmatch(slug); len(m) == 3 {
+		candidates = append(candidates, m[1])
+	}
+	return candidates
+}
+
+func extractMetaFromHTML(ctx context.Context, client *http.Client, pageURL string) (idlixMovieMeta, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, pageURL, nil)
+	if err != nil {
+		return idlixMovieMeta{}, err
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
+	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return idlixMovieMeta{}, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return idlixMovieMeta{}, fmt.Errorf("HTML page HTTP %d", resp.StatusCode)
+	}
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return idlixMovieMeta{}, err
+	}
+
+	html := string(body)
+
+	nextDataRe := regexp.MustCompile(`<script\s+id="__NEXT_DATA__"[^>]*>(.*?)</script>`)
+	if m := nextDataRe.FindStringSubmatch(html); len(m) > 1 {
+		var nextData struct {
+			Props struct {
+				PageProps struct {
+					Movie idlixMovieMeta `json:"movie"`
+				} `json:"pageProps"`
+			} `json:"props"`
+		}
+		if err := json.Unmarshal([]byte(m[1]), &nextData); err == nil && nextData.Props.PageProps.Movie.ID != "" {
+			return nextData.Props.PageProps.Movie, nil
+		}
+	}
+
+	idRe := regexp.MustCompile(`"id"\s*:\s*"([0-9a-f-]{36})"`)
+	titleRe := regexp.MustCompile(`"title"\s*:\s*"([^"]+)"`)
+	if idMatch := idRe.FindStringSubmatch(html); len(idMatch) > 1 {
+		meta := idlixMovieMeta{
+			ID:       idMatch[1],
+			HasVideo: true,
+		}
+		if tMatch := titleRe.FindStringSubmatch(html); len(tMatch) > 1 {
+			meta.Title = tMatch[1]
+		}
+		return meta, nil
+	}
+
+	return idlixMovieMeta{}, errors.New("no movie ID found in HTML")
+}
+
+// ResolveIDLIXEpisodeStream resolves authentic HLS stream and subtitles for a specific series episode.
+func (r *Resolver) ResolveIDLIXEpisodeStream(ctx context.Context, seriesSlug string, seasonNum, episodeNum int, episodeID string) (domain.PlaybackInfo, error) {
+	cacheKey := fmt.Sprintf("%s_s%d_e%d", seriesSlug, seasonNum, episodeNum)
+
+	r.mu.RLock()
+	if entry, found := r.cache[cacheKey]; found {
+		if time.Now().Before(entry.expiresAt.Add(-5 * time.Minute)) {
+			r.mu.RUnlock()
+			log.Printf("[IDLIX] Cache hit for episode %s", cacheKey)
+			return domain.PlaybackInfo{URL: entry.url, Subtitles: entry.subtitles}, nil
+		}
+	}
+	r.mu.RUnlock()
+
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{
+		Timeout:   45 * time.Second,
+		Jar:       jar,
+		Transport: newResolverTransport(),
+	}
+
+	baseMirror := r.mirrors.GetActiveMirror()
+
+	r.mu.RLock()
+	premCookies := r.premiumCookies
+	cookieGen := r.cookieGen
+	r.mu.RUnlock()
+	if premCookies != "" {
+		idlixURL, _ := url.Parse(baseMirror)
+		cookies := ParseCookieString(premCookies, idlixURL)
+		jar.SetCookies(idlixURL, cookies)
+		log.Printf("[IDLIX] Using Premium authentication for episode S%dE%d (%d cookies)", seasonNum, episodeNum, len(cookies))
+	}
+
+	pageURL := fmt.Sprintf("%s/series/%s?play=1", baseMirror, seriesSlug)
+	pageReq, err := http.NewRequestWithContext(ctx, http.MethodGet, pageURL, nil)
+	if err == nil {
+		pageReq.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
+		pageReq.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+		if resp, err := client.Do(pageReq); err == nil {
+			resp.Body.Close()
+		}
+	}
+
+	if episodeID == "" {
+		slugCandidates := buildCandidateSlugs(seriesSlug)
+		for _, trySlug := range slugCandidates {
+			seasonURL := fmt.Sprintf("%s/api/series/%s/season/%d", baseMirror, trySlug, seasonNum)
+			sReq, err := http.NewRequestWithContext(ctx, http.MethodGet, seasonURL, nil)
+			if err != nil {
+				continue
+			}
+			sReq.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
+			sReq.Header.Set("Referer", fmt.Sprintf("%s/series/%s?play=1", baseMirror, trySlug))
+			sReq.Header.Set("Accept", "application/json, text/plain, */*")
+			sResp, err := client.Do(sReq)
+			if err != nil || sResp.StatusCode != http.StatusOK {
+				if sResp != nil {
+					sResp.Body.Close()
+				}
+				log.Printf("[IDLIX] Season API %d returned HTTP %v for slug '%s', trying next...", seasonNum, sResp, trySlug)
+				continue
+			}
+			var sData struct {
+				Season struct {
+					Episodes []struct {
+						ID            string `json:"id"`
+						EpisodeNumber int    `json:"episodeNumber"`
+					} `json:"episodes"`
+				} `json:"season"`
+			}
+			json.NewDecoder(sResp.Body).Decode(&sData)
+			sResp.Body.Close()
+			for _, ep := range sData.Season.Episodes {
+				if ep.EpisodeNumber == episodeNum {
+					episodeID = ep.ID
+					log.Printf("[IDLIX] Found episode ID %s for %s S%dE%d via slug '%s'", ep.ID, seriesSlug, seasonNum, episodeNum, trySlug)
+					pageURL = fmt.Sprintf("%s/series/%s?play=1", baseMirror, trySlug)
+					break
+				}
+			}
+			if episodeID != "" {
+				break
+			}
+		}
+	}
+
+	if episodeID == "" {
+		return domain.PlaybackInfo{}, fmt.Errorf("episode ID not found for %s S%dE%d", seriesSlug, seasonNum, episodeNum)
+	}
+
+	// Step 2: Get play-info for episode
+	playInfoURL := fmt.Sprintf("%s/api/watch/play-info/episode/%s", baseMirror, episodeID)
+	infoReq, err := http.NewRequestWithContext(ctx, http.MethodGet, playInfoURL, nil)
+	if err != nil {
+		return domain.PlaybackInfo{}, fmt.Errorf("creating play-info request: %w", err)
+	}
+	infoReq.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+	infoReq.Header.Set("Referer", pageURL)
+	infoReq.Header.Set("Accept", "application/json, text/plain, */*")
+
+	infoResp, err := client.Do(infoReq)
+	if err != nil {
+		return domain.PlaybackInfo{}, fmt.Errorf("fetching episode play-info: %w", err)
+	}
+	defer infoResp.Body.Close()
+
+	if infoResp.StatusCode != http.StatusOK {
+		if infoResp.StatusCode >= 500 {
+			r.mirrors.ReportFailure(baseMirror)
+		}
+		classifiedErr, isAuthErr, summary := classifyUpstreamError("episode play-info", infoResp.StatusCode, infoResp.Body)
+		if isAuthErr {
+			r.recordCookieHealth(cookieGen, CookieHealthExpired, summary)
+		}
+		return domain.PlaybackInfo{}, classifiedErr
+	}
+
+	var info idlixPlayInfo
+	if err := json.NewDecoder(infoResp.Body).Decode(&info); err != nil {
+		return domain.PlaybackInfo{}, fmt.Errorf("decoding episode play-info: %w", err)
+	}
+	if strings.TrimSpace(info.GateToken) != "" {
+		r.recordCookieHealth(cookieGen, CookieHealthValid, "")
+	}
+
+	// Step 3: Wait for unlock countdown
+	diffMs := info.UnlockAt - info.ServerNow
+	if diffMs > 0 {
+		waitDuration := time.Duration(diffMs+500) * time.Millisecond
+		if waitDuration > 16*time.Second {
+			waitDuration = 16 * time.Second
+		}
+		log.Printf("[IDLIX] Waiting %v for episode gate unlock (%s)...", waitDuration, cacheKey)
+		select {
+		case <-ctx.Done():
+			return domain.PlaybackInfo{}, ctx.Err()
+		case <-time.After(waitDuration):
+		}
+	}
+
+	// Step 4: Claim session
+	claimURL := fmt.Sprintf("%s/api/watch/session/claim", baseMirror)
+	claimPayload, _ := json.Marshal(map[string]interface{}{
+		"gateToken": info.GateToken,
+	})
+
+	claimReq, err := http.NewRequestWithContext(ctx, http.MethodPost, claimURL, bytes.NewBuffer(claimPayload))
+	if err != nil {
+		return domain.PlaybackInfo{}, fmt.Errorf("creating claim request: %w", err)
+	}
+	claimReq.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+	claimReq.Header.Set("Referer", pageURL)
+	claimReq.Header.Set("Content-Type", "application/json")
+	claimReq.Header.Set("Origin", baseMirror)
+
+	claimResp, err := client.Do(claimReq)
+	if err != nil {
+		r.mirrors.ReportFailure(baseMirror)
+		return domain.PlaybackInfo{}, fmt.Errorf("claiming session: %w", err)
+	}
+	defer claimResp.Body.Close()
+
+	if claimResp.StatusCode != http.StatusOK {
+		classifiedErr, isAuthErr, summary := classifyUpstreamError("claim session", claimResp.StatusCode, claimResp.Body)
+		if isAuthErr {
+			r.recordCookieHealth(cookieGen, CookieHealthExpired, summary)
+		}
+		return domain.PlaybackInfo{}, classifiedErr
+	}
+
+	var claim idlixClaimResponse
+	if err := json.NewDecoder(claimResp.Body).Decode(&claim); err != nil {
+		return domain.PlaybackInfo{}, fmt.Errorf("decoding claim response: %w", err)
+	}
+
+	// Step 5: Redeem session
+	redeemURL := fmt.Sprintf("%s/api%s", baseMirror, claim.RedeemURL)
+	redeemPayload, _ := json.Marshal(map[string]interface{}{
+		"claim": claim.Claim,
+		"mode":  "browser",
+	})
+
+	redeemReq, err := http.NewRequestWithContext(ctx, http.MethodPost, redeemURL, bytes.NewBuffer(redeemPayload))
+	if err != nil {
+		return domain.PlaybackInfo{}, fmt.Errorf("creating redeem request: %w", err)
+	}
+	redeemReq.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+	redeemReq.Header.Set("Referer", pageURL)
+	redeemReq.Header.Set("Content-Type", "application/json")
+	redeemReq.Header.Set("Origin", baseMirror)
+
+	redeemResp, err := client.Do(redeemReq)
+	if err != nil {
+		return domain.PlaybackInfo{}, fmt.Errorf("redeeming session: %w", err)
+	}
+	defer redeemResp.Body.Close()
+
+	if redeemResp.StatusCode != http.StatusOK {
+		classifiedErr, isAuthErr, summary := classifyUpstreamError("redeem session", redeemResp.StatusCode, redeemResp.Body)
+		if isAuthErr {
+			r.recordCookieHealth(cookieGen, CookieHealthExpired, summary)
+		}
+		return domain.PlaybackInfo{}, classifiedErr
+	}
+
+	var redeem idlixRedeemResponse
+	if err := json.NewDecoder(redeemResp.Body).Decode(&redeem); err != nil {
+		return domain.PlaybackInfo{}, fmt.Errorf("decoding redeem response: %w", err)
+	}
+
+	if redeem.URL == "" {
+		return domain.PlaybackInfo{}, errors.New("empty stream URL returned from redeem")
+	}
+
+	exp := time.Now().Add(1 * time.Hour)
+	if redeem.ExpiresAt > 0 {
+		exp = time.Unix(redeem.ExpiresAt, 0)
+	}
+
+	var subs []domain.Subtitle
+	for _, rawSub := range redeem.Subtitles {
+		if rawSub.Path != "" {
+			isDefault := strings.ToLower(rawSub.Lang) == "id" || strings.Contains(strings.ToLower(rawSub.Label), "indo")
+			subs = append(subs, domain.Subtitle{
+				Label:   rawSub.Label,
+				Lang:    rawSub.Lang,
+				Src:     rawSub.Path,
+				Default: isDefault,
+			})
+		}
+	}
+
+	r.mu.Lock()
+	r.setCacheLocked(cacheKey, idlixStreamEntry{
+		url:       redeem.URL,
+		subtitles: subs,
+		expiresAt: exp,
+	})
+	r.mu.Unlock()
+
+	log.Printf("[IDLIX] Successfully resolved episode stream for %s: %s (expires: %v, %d subtitles)", cacheKey, redeem.URL, exp, len(subs))
+	return domain.PlaybackInfo{URL: redeem.URL, Subtitles: subs}, nil
+}
+
+=== internal/handler/admin.go ===
+package handler
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/abilliansyah/film-api/internal/idlix"
+)
+
+// SyncManager abstracts catalog synchronization and IDLIX search/import operations.
+type SyncManager interface {
+	GetStatus(ctx context.Context) idlix.SyncStatus
+	TriggerSync(ctx context.Context, opts idlix.SyncOptions) error
+	SearchIDLIX(ctx context.Context, query string) ([]idlix.IDLIXSearchResult, error)
+	ImportItem(ctx context.Context, mediaType, slugOrURL string) (idlix.ImportResult, error)
+}
+
+var _ SyncManager = (*idlix.CatalogSyncer)(nil)
+
+// AdminHandler handles administrative operations like mirror and cookie management.
+type AdminHandler struct {
+	resolver *idlix.Resolver
+	mirrors  *idlix.MirrorManager
+	syncer   SyncManager
+}
+
+// NewAdminHandler constructs an AdminHandler with injected dependencies.
+func NewAdminHandler(resolver *idlix.Resolver, mirrors *idlix.MirrorManager) *AdminHandler {
+	return &AdminHandler{
+		resolver: resolver,
+		mirrors:  mirrors,
+	}
+}
+
+// SetSyncer configures the catalog syncer used by sync and IDLIX search/import endpoints.
+func (h *AdminHandler) SetSyncer(syncer SyncManager) {
+	h.syncer = syncer
+}
+
+// Routes registers the admin endpoints on r.
+func (h *AdminHandler) Routes(r chi.Router) {
+	r.Get("/idlix-cookies", h.HandleGetCookiesStatus)
+	r.Post("/idlix-cookies", h.HandleSetPremiumCookies)
+	r.Post("/idlix-cookies/test", h.HandleTestCookies)
+	r.Delete("/idlix-cookies", h.HandleClearCookies)
+	r.Get("/idlix-mirrors", h.HandleGetMirrors)
+	r.Post("/idlix-mirrors/discover", h.HandleDiscoverMirrors)
+	r.Post("/idlix-mirrors/set", h.HandleSetMirror)
+	r.Post("/idlix-mirrors/add", h.HandleAddMirror)
+	r.Delete("/idlix-mirrors", h.HandleDeleteMirror)
+	r.Get("/sync/status", h.HandleGetSyncStatus)
+	r.Post("/sync/run", h.HandleRunSync)
+	r.Get("/idlix/search", h.HandleSearchIDLIX)
+	r.Post("/idlix/import", h.HandleImportIDLIX)
+}
+
+// SetPremiumCookiesRequest is the request body for setting IDLIX Premium cookies.
+type SetPremiumCookiesRequest struct {
+	Cookies string `json:"cookies"` // Format: "cookie1=value1; cookie2=value2"
+}
+
+// HandleSetPremiumCookies sets IDLIX Premium authentication cookies for 1080p access.
+func (h *AdminHandler) HandleSetPremiumCookies(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	if h.resolver == nil {
+		writeError(w, http.StatusServiceUnavailable, "IDLIX resolver is not configured")
+		return
+	}
+
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	var req SetPremiumCookiesRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+
+	if strings.TrimSpace(req.Cookies) == "" {
+		writeError(w, http.StatusBadRequest, "Cookies field is required")
+		return
+	}
+
+	h.resolver.SetPremiumCookies(req.Cookies)
+	details := h.resolver.GetCookieDetails()
+	slog.Info("premium cookies updated successfully", "length", details.Length)
+
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"success":       true,
+		"configured":    details.Configured,
+		"length":        details.Length,
+		"health_status": details.HealthStatus,
+		"message":       "IDLIX Premium cookies configured. 1080p streams will now be available.",
+	})
+}
+
+// HandleGetCookiesStatus returns whether IDLIX session/premium cookies are configured and their runtime health.
+func (h *AdminHandler) HandleGetCookiesStatus(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	if h.resolver == nil {
+		writeError(w, http.StatusServiceUnavailable, "IDLIX resolver is not configured")
+		return
+	}
+	writeJSON(w, http.StatusOK, h.resolver.GetCookieDetails())
+}
+
+// HandleTestCookies performs a fast read-only check of current IDLIX session cookies against the active mirror.
+func (h *AdminHandler) HandleTestCookies(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	if h.resolver == nil {
+		writeError(w, http.StatusServiceUnavailable, "IDLIX resolver is not configured")
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+
+	res := h.resolver.TestCookies(ctx)
+	slog.Info("idlix cookie probe completed", "ok", res.OK, "health_status", res.HealthStatus, "http_status", res.HTTPStatus, "active_mirror", res.ActiveMirror)
+	writeJSON(w, http.StatusOK, res)
+}
+
+// HandleClearCookies removes stored IDLIX session/premium cookies.
+func (h *AdminHandler) HandleClearCookies(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	if h.resolver == nil {
+		writeError(w, http.StatusServiceUnavailable, "IDLIX resolver is not configured")
+		return
+	}
+
+	h.resolver.ClearPremiumCookies()
+	details := h.resolver.GetCookieDetails()
+	slog.Info("premium cookies cleared")
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"success":       true,
+		"configured":    details.Configured,
+		"length":        details.Length,
+		"health_status": details.HealthStatus,
+		"message":       "IDLIX cookies cleared",
+	})
+}
+
+// HandleGetMirrors returns current active mirror and health check results.
+func (h *AdminHandler) HandleGetMirrors(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, h.mirrors.GetAllHealthStatus())
+}
+
+// HandleDiscoverMirrors forces an immediate auto-discovery cycle.
+func (h *AdminHandler) HandleDiscoverMirrors(w http.ResponseWriter, r *http.Request) {
+	active := h.mirrors.DiscoverActiveMirror(r.Context())
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"success":       true,
+		"active_mirror": active,
+		"details":       h.mirrors.GetAllHealthStatus(),
+	})
+}
+
+// HandleSetMirror sets the active mirror manually.
+func (h *AdminHandler) HandleSetMirror(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	var req struct {
+		Mirror string `json:"mirror"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Mirror == "" {
+		writeError(w, http.StatusBadRequest, "Invalid mirror parameter")
+		return
+	}
+
+	h.mirrors.SetActiveMirror(req.Mirror)
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"success":       true,
+		"active_mirror": req.Mirror,
+		"message":       "Active mirror updated successfully",
+	})
+}
+
+// HandleAddMirror validates, health-checks, and registers a new IDLIX mirror.
+func (h *AdminHandler) HandleAddMirror(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	var req struct {
+		Mirror   string `json:"mirror"`
+		Activate bool   `json:"activate"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+
+	health, err := h.mirrors.AddMirror(r.Context(), req.Mirror, req.Activate)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"success": true,
+		"mirror":  health,
+		"details": h.mirrors.GetAllHealthStatus(),
+	})
+}
+
+// HandleDeleteMirror removes a non-active IDLIX mirror by query param or JSON body.
+func (h *AdminHandler) HandleDeleteMirror(w http.ResponseWriter, r *http.Request) {
+	target := r.URL.Query().Get("mirror")
+	if target == "" && r.Body != nil {
+		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+		var req struct {
+			Mirror string `json:"mirror"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err == nil {
+			target = req.Mirror
+		}
+	}
+
+	if target == "" {
+		writeError(w, http.StatusBadRequest, "mirror parameter is required")
+		return
+	}
+
+	if err := h.mirrors.RemoveMirror(r.Context(), target); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"success": true,
+		"details": h.mirrors.GetAllHealthStatus(),
+	})
+}
+
+// HandleGetSyncStatus returns the current catalog syncer status and catalog counts.
+func (h *AdminHandler) HandleGetSyncStatus(w http.ResponseWriter, r *http.Request) {
+	if h.syncer == nil {
+		writeError(w, http.StatusServiceUnavailable, "Catalog syncer is not configured")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, h.syncer.GetStatus(r.Context()))
+}
+
+// HandleRunSync validates sync parameters and triggers an asynchronous catalog sync.
+func (h *AdminHandler) HandleRunSync(w http.ResponseWriter, r *http.Request) {
+	if h.syncer == nil {
+		writeError(w, http.StatusServiceUnavailable, "Catalog syncer is not configured")
+		return
+	}
+
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	var req struct {
+		Target    string `json:"target"`
+		Mode      string `json:"mode"`
+		StartPage *int   `json:"start_page"`
+		Pages     *int   `json:"pages"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+		writeError(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+
+	target := strings.ToLower(strings.TrimSpace(req.Target))
+	if target == "" {
+		target = "all"
+	}
+	switch target {
+	case "all", "movies", "series":
+	default:
+		writeError(w, http.StatusBadRequest, "Invalid target: must be all, movies, or series")
+		return
+	}
+
+	mode := strings.ToLower(strings.TrimSpace(req.Mode))
+	if mode == "" {
+		mode = "incremental"
+	}
+	switch mode {
+	case "incremental", "backfill":
+	default:
+		writeError(w, http.StatusBadRequest, "Invalid mode: must be incremental or backfill")
+		return
+	}
+
+	startPage := 1
+	if req.StartPage != nil {
+		startPage = *req.StartPage
+	}
+	if startPage < 1 {
+		writeError(w, http.StatusBadRequest, "start_page must be >= 1")
+		return
+	}
+
+	pages := 5
+	if req.Pages != nil {
+		pages = *req.Pages
+	}
+	if pages < 1 || pages > 50 {
+		writeError(w, http.StatusBadRequest, "pages must be between 1 and 50")
+		return
+	}
+
+	opts := idlix.SyncOptions{
+		Target:    target,
+		Mode:      mode,
+		StartPage: startPage,
+		Pages:     pages,
+	}
+
+	if err := h.syncer.TriggerSync(r.Context(), opts); err != nil {
+		if errors.Is(err, idlix.ErrSyncAlreadyRunning) {
+			writeError(w, http.StatusConflict, err.Error())
+			return
+		}
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	writeJSON(w, http.StatusAccepted, map[string]interface{}{
+		"success": true,
+		"message": "Sinkronisasi dimulai",
+		"status":  h.syncer.GetStatus(r.Context()),
+	})
+}
+
+// HandleSearchIDLIX queries the active IDLIX mirror for movies and series matching q.
+func (h *AdminHandler) HandleSearchIDLIX(w http.ResponseWriter, r *http.Request) {
+	if h.syncer == nil {
+		writeError(w, http.StatusServiceUnavailable, "Catalog syncer is not configured")
+		return
+	}
+
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	if q == "" {
+		writeError(w, http.StatusBadRequest, "Query parameter q is required")
+		return
+	}
+
+	results, err := h.syncer.SearchIDLIX(r.Context(), q)
+	if err != nil {
+		if errors.Is(err, idlix.ErrInvalidImportInput) {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	if results == nil {
+		results = []idlix.IDLIXSearchResult{}
+	}
+
+	writeJSON(w, http.StatusOK, results)
+}
+
+// HandleImportIDLIX imports a single movie or series from IDLIX by URL or slug.
+func (h *AdminHandler) HandleImportIDLIX(w http.ResponseWriter, r *http.Request) {
+	if h.syncer == nil {
+		writeError(w, http.StatusServiceUnavailable, "Catalog syncer is not configured")
+		return
+	}
+
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	var req struct {
+		MediaType string `json:"media_type"`
+		Slug      string `json:"slug"`
+		URL       string `json:"url"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+
+	target := strings.TrimSpace(req.URL)
+	if target == "" {
+		target = strings.TrimSpace(req.Slug)
+	}
+	if target == "" {
+		writeError(w, http.StatusBadRequest, "slug or url is required")
+		return
+	}
+
+	res, err := h.syncer.ImportItem(r.Context(), req.MediaType, target)
+	if err != nil {
+		if errors.Is(err, idlix.ErrInvalidImportInput) {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"success": true,
+		"item":    res,
+	})
+}
+
+=== cmd/api/main.go ===
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
+
+	"golang.org/x/crypto/bcrypt"
+
+	"github.com/abilliansyah/film-api/internal/auth"
+	"github.com/abilliansyah/film-api/internal/config"
+	"github.com/abilliansyah/film-api/internal/domain"
+	"github.com/abilliansyah/film-api/internal/handler"
+	"github.com/abilliansyah/film-api/internal/idlix"
+	"github.com/abilliansyah/film-api/internal/mail"
+	"github.com/abilliansyah/film-api/internal/middleware"
+	"github.com/abilliansyah/film-api/internal/repository"
+	"github.com/abilliansyah/film-api/internal/router"
+	"github.com/abilliansyah/film-api/internal/service"
+)
+
+func main() {
+	if err := run(); err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	// 0. Initialize structured logging
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
+		Level: slog.LevelInfo,
+	}))
+	slog.SetDefault(logger)
+
+	// 1. Load config
+	cfg, err := config.Load()
+	if err != nil {
+		return fmt.Errorf("loading config: %w", err)
+	}
+
+	// 2. Open database
+	db, err := repository.OpenMySQL(cfg.MySQLDSN)
+	if err != nil {
+		return fmt.Errorf("opening database: %w", err)
+	}
+	defer db.Close()
+	slog.Info("connected to MySQL")
+
+	// 3. Build IDLIX & Mirror infrastructure adapters
+	mirrorStore := repository.NewMirrorStore(db)
+	mirrorMgr := idlix.NewMirrorManagerWithStore(nil, &mirrorStoreAdapter{store: mirrorStore})
+	defer mirrorMgr.Close()
+
+	settingsStore := repository.NewSettingsStore(db)
+	idlixResolver := idlix.NewResolverWithStore(mirrorMgr, settingsStore)
+	signer := newProductionSigner(idlixResolver)
+	epResolver := newSeriesEpisodeResolver(idlixResolver)
+	seriesFetcher := idlix.NewSeriesFetcher(mirrorMgr)
+
+	// 4. Build repository adapters
+	users := repository.NewUserStore(db)
+	films := repository.NewFilmStore(db)
+	seriesRepo := repository.NewSeriesStore(db)
+	watchlists := repository.NewWatchlistStore(db)
+	historyRepo := repository.NewHistoryStore(db)
+	logStore := repository.NewLogStore(db)
+	listStore := repository.NewListStore(db)
+
+	hasher := auth.NewBcryptHasher(bcrypt.DefaultCost)
+	clock := &realClock{}
+
+	// 5. Build application services
+	sessionSvc := service.NewSessionService(repository.NewSessionStore(db), clock)
+	mailer := mail.NewSMTPMailer(mail.Config{
+		Host:     cfg.SMTPHost,
+		Port:     cfg.SMTPPort,
+		Username: cfg.SMTPUser,
+		Password: cfg.SMTPPass,
+		From:     cfg.MailFrom,
+	})
+	accountSvc := service.NewAccountService(users, repository.NewEmailTokenStore(db), sessionSvc, hasher, mailer, cfg.AppBaseURL, clock)
+	authSvc := service.NewAuthService(users, hasher, sessionSvc, accountSvc, clock)
+	catalogSvc := service.NewCatalogService(films)
+	seriesSvc := service.NewSeriesService(seriesRepo, seriesFetcher)
+	playbackSvc := service.NewPlaybackService(films, signer)
+	watchlistSvc := service.NewWatchlistService(watchlists, films, seriesRepo, clock)
+	historySvc := service.NewHistoryService(historyRepo)
+	profileSvc := service.NewProfileService(users, films, seriesRepo)
+	logSvc := service.NewLogService(logStore, films, seriesRepo, users)
+	listSvc := service.NewListService(listStore, films, seriesRepo, users)
+	nobarSvc := service.NewNobarService(films, seriesRepo, users, clock)
+
+	// 6. Build HTTP handlers
+	authHandler := handler.NewAuthHandler(authSvc, accountSvc, cfg.CookieSecure)
+	accountHandler := handler.NewAccountHandler(accountSvc, sessionSvc, cfg.CookieSecure)
+	catalogHandler := handler.NewCatalogHandler(catalogSvc)
+	seriesHandler := handler.NewSeriesHandler(seriesSvc, epResolver)
+	playbackHandler := handler.NewPlaybackHandler(playbackSvc)
+	watchlistHandler := handler.NewWatchlistHandler(watchlistSvc)
+	historyHandler := handler.NewHistoryHandler(historySvc)
+	profileHandler := handler.NewProfileHandler(profileSvc)
+	logHandler := handler.NewLogHandler(logSvc)
+	listHandler := handler.NewListHandler(listSvc)
+	nobarHandler := handler.NewNobarHandler(nobarSvc)
+	adminHandler := handler.NewAdminHandler(idlixResolver, mirrorMgr)
+
+	syncCtx, syncCancel := context.WithCancel(context.Background())
+	defer syncCancel()
+	startAuthCleanupLoop(syncCtx, sessionSvc, accountSvc)
+	startNobarCleanupLoop(syncCtx, nobarSvc)
+	catalogSyncer := idlix.NewCatalogSyncer(db, mirrorMgr, time.Duration(cfg.SyncIntervalHours)*time.Hour)
+	if cfg.SyncIntervalHours > 0 {
+		catalogSyncer.Start(syncCtx)
+		slog.Info("catalog auto-sync started", "interval_hours", cfg.SyncIntervalHours)
+	}
+	adminHandler.SetSyncer(catalogSyncer)
+
+	// 7. Wire routes
+	handlerHTTP := router.New(router.Deps{
+		Catalog:        catalogHandler,
+		Series:         seriesHandler,
+		Auth:           authHandler,
+		Account:        accountHandler,
+		Watchlist:      watchlistHandler,
+		History:        historyHandler,
+		Playback:       playbackHandler,
+		Profile:        profileHandler,
+		Log:            logHandler,
+		List:           listHandler,
+		Nobar:          nobarHandler,
+		Admin:          adminHandler,
+		AdminKey:       cfg.AdminKey,
+		DB:             db,
+		Sessions:       &sessionVerifierAdapter{sessions: sessionSvc},
+		SecureCookie:   cfg.CookieSecure,
+		AllowedOrigins: cfg.AllowedOrigins,
+	})
+
+	// 8. Start server with graceful shutdown
+	srv := &http.Server{
+		Addr:         cfg.Addr,
+		Handler:      handlerHTTP,
+		ReadTimeout:  15 * time.Second,
+		WriteTimeout: 60 * time.Second,
+		IdleTimeout:  60 * time.Second,
+	}
+
+	serverErr := make(chan error, 1)
+	go func() {
+		slog.Info("server listening", "addr", cfg.Addr)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			serverErr <- err
+		}
+	}()
+
+	shutdownCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	select {
+	case err := <-serverErr:
+		return fmt.Errorf("server error: %w", err)
+	case <-shutdownCtx.Done():
+		slog.Info("shutdown signal received, shutting down gracefully")
+		syncCancel()
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := srv.Shutdown(ctx); err != nil {
+			return fmt.Errorf("graceful shutdown failed: %w", err)
+		}
+		slog.Info("server exited cleanly")
+		return nil
+	}
+}
+
+// seriesEpisodeResolver implements handler.SeriesPlaybackResolver using idlix.Resolver.
+type seriesEpisodeResolver struct {
+	resolver *idlix.Resolver
+}
+
+func newSeriesEpisodeResolver(r *idlix.Resolver) *seriesEpisodeResolver {
+	return &seriesEpisodeResolver{resolver: r}
+}
+
+func (s *seriesEpisodeResolver) ResolveEpisodeStream(ctx context.Context, seriesSlug string, seasonNum, episodeNum int, episodeID string) (domain.PlaybackInfo, error) {
+	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
+	return s.resolver.ResolveIDLIXEpisodeStream(ctx, seriesSlug, seasonNum, episodeNum, episodeID)
+}
+
+// realClock implements service.Clock using time.Now.
+type realClock struct{}
+
+func (realClock) Now() time.Time { return time.Now() }
+
+// productionSigner implements service.PlaybackSigner for IDLIX and direct media streams.
+type productionSigner struct {
+	resolver *idlix.Resolver
+}
+
+func newProductionSigner(r *idlix.Resolver) *productionSigner {
+	return &productionSigner{resolver: r}
+}
+
+func (s *productionSigner) Sign(ctx context.Context, film domain.Film, ttl time.Duration) (domain.PlaybackInfo, error) {
+	streamURL := film.StreamURL
+
+	// 1. If the film is IDLIX content (contains "idlix" or "api/watch"), resolve genuine direct HLS master playlist
+	if strings.Contains(streamURL, "idlix") || strings.Contains(streamURL, "api/watch") {
+		targetSlug := film.Slug
+		if u, err := url.Parse(streamURL); err == nil {
+			if qSlug := u.Query().Get("slug"); qSlug != "" {
+				targetSlug = qSlug
+			}
+		}
+		playbackInfo, err := s.resolver.ResolveIDLIXStream(ctx, targetSlug)
+		if err != nil && film.ReleaseYear > 0 && strings.Contains(err.Error(), "not found on IDLIX") {
+			yearSuffix := fmt.Sprintf("-%d", film.ReleaseYear)
+			if !strings.HasSuffix(targetSlug, yearSuffix) {
+				slugWithYear := targetSlug + yearSuffix
+				if infoWithYear, err2 := s.resolver.ResolveIDLIXStream(ctx, slugWithYear); err2 == nil && infoWithYear.URL != "" {
+					return infoWithYear, nil
+				} else if err2 != nil {
+					err = err2
+				}
+			}
+		}
+		if err == nil && playbackInfo.URL != "" {
+			return playbackInfo, nil
+		}
+		slog.Warn("IDLIX Pentos stream resolution failed", "slug", film.Slug, "target_slug", targetSlug, "error", err)
+		return domain.PlaybackInfo{}, fmt.Errorf("video stream not ready or upstream server busy: %w", err)
+	}
+
+	// 2. Direct valid stream URL (not ad XML or gambling redirects)
+	if streamURL != "" && !strings.Contains(streamURL, "api/watch/session/media") && !strings.Contains(streamURL, "asia9sports") {
+		return domain.PlaybackInfo{URL: streamURL}, nil
+	}
+
+	// No valid stream URL -> return explicit error (never fallback to trailers)
+	return domain.PlaybackInfo{}, fmt.Errorf("stream URL is not available for this film")
+}
+
+// mirrorStoreAdapter adapts repository.MirrorStore to idlix.MirrorPersistence.
+type mirrorStoreAdapter struct {
+	store *repository.MirrorStore
+}
+
+func (a *mirrorStoreAdapter) ListMirrors(ctx context.Context) ([]idlix.MirrorHealth, string, error) {
+	records, err := a.store.List(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	mirrors := make([]idlix.MirrorHealth, 0, len(records))
+	var active string
+	for _, rec := range records {
+		mirrors = append(mirrors, idlix.MirrorHealth{
+			URL:        rec.URL,
+			Status:     rec.Status,
+			StatusCode: rec.StatusCode,
+			LatencyMs:  rec.LatencyMs,
+			LastCheck:  rec.LastCheck,
+			LastError:  rec.LastError,
+		})
+		if rec.IsActive && active == "" {
+			active = rec.URL
+		}
+	}
+	return mirrors, active, nil
+}
+
+func (a *mirrorStoreAdapter) SaveMirror(ctx context.Context, h idlix.MirrorHealth, isActive bool) error {
+	return a.store.Upsert(ctx, repository.MirrorRecord{
+		URL:        h.URL,
+		IsActive:   isActive,
+		Status:     h.Status,
+		StatusCode: h.StatusCode,
+		LatencyMs:  h.LatencyMs,
+		LastCheck:  h.LastCheck,
+		LastError:  h.LastError,
+	})
+}
+
+func (a *mirrorStoreAdapter) SetActiveMirrorDB(ctx context.Context, url string) error {
+	return a.store.SetActive(ctx, url)
+}
+
+func (a *mirrorStoreAdapter) DeleteMirrorDB(ctx context.Context, url string) error {
+	return a.store.Delete(ctx, url)
+}
+
+// sessionVerifierAdapter adapts service.SessionService to middleware.SessionVerifier.
+type sessionVerifierAdapter struct {
+	sessions *service.SessionService
+}
+
+func (a *sessionVerifierAdapter) VerifySession(ctx context.Context, raw string) (middleware.VerifiedSession, error) {
+	sess, extended, err := a.sessions.Verify(ctx, raw)
+	if err != nil {
+		return middleware.VerifiedSession{}, err
+	}
+	return middleware.VerifiedSession{
+		UserID:     sess.UserID,
+		SessionID:  sess.ID,
+		ExpiresAt:  sess.ExpiresAt,
+		Persistent: sess.Persistent,
+		Extended:   extended,
+	}, nil
+}
+
+// startAuthCleanupLoop deletes expired sessions and email tokens at startup and every 6 hours.
+func startAuthCleanupLoop(ctx context.Context, sessions *service.SessionService, account *service.AccountService) {
+	runCleanup := func() {
+		cleanCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+
+		sessionsDeleted, err := sessions.Cleanup(cleanCtx)
+		if err != nil {
+			slog.Warn("expired sessions cleanup failed", "error", err)
+		}
+		tokensDeleted, err := account.CleanupTokens(cleanCtx)
+		if err != nil {
+			slog.Warn("expired email tokens cleanup failed", "error", err)
+		}
+		slog.Info("auth cleanup completed", "sessions_deleted", sessionsDeleted, "tokens_deleted", tokensDeleted)
+	}
+
+	go func() {
+		runCleanup()
+		ticker := time.NewTicker(6 * time.Hour)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				runCleanup()
+			}
+		}
+	}()
+}
+
+// startNobarCleanupLoop prunes empty Nobar rooms idle for more than 6 hours every 30 minutes.
+func startNobarCleanupLoop(ctx context.Context, nobar *service.NobarService) {
+	go func() {
+		ticker := time.NewTicker(30 * time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case now := <-ticker.C:
+				if pruned := nobar.PruneExpired(now, 6*time.Hour); pruned > 0 {
+					slog.Info("nobar room cleanup completed", "rooms_pruned", pruned)
+				}
+			}
+		}
+	}()
+}
+
