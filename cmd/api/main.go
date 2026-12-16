@@ -62,6 +62,10 @@ func run() error {
 
 	settingsStore := repository.NewSettingsStore(db)
 	idlixResolver := idlix.NewResolverWithStore(mirrorMgr, settingsStore)
+	if cfg.SolverURL != "" {
+		idlixResolver.SetSolverURL(cfg.SolverURL)
+		slog.Info("idlix session-solver configured", "url", cfg.SolverURL)
+	}
 	signer := newProductionSigner(idlixResolver)
 	epResolver := newSeriesEpisodeResolver(idlixResolver)
 	seriesFetcher := idlix.NewSeriesFetcher(mirrorMgr)
