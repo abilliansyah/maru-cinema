@@ -6,8 +6,6 @@
 -- Film dari IDLIX (ingest) sudah punya stream_url → tidak tersentuh oleh UPDATE ini.
 -- Run with: mysql -h 127.0.0.1 -P 3306 -u root film_api < migrations/0004_fix_seed_stream_urls.sql
 
-USE film_api;
-
 -- Update seed films: set stream_url = trailer_url di mana stream_url masih kosong
 -- dan trailer_url tersedia (YouTube embed URL)
 UPDATE films

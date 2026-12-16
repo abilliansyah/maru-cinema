@@ -2,8 +2,6 @@
 -- Sample data untuk testing dan development
 -- Run with: mysql -h 127.0.0.1 -P 3306 -u root film_api < migrations/0002_seed_data.sql
 
-USE film_api;
-
 -- ---------------------------------------------------------------------------
 -- Insert Genres
 -- ---------------------------------------------------------------------------

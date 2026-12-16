@@ -4,12 +4,6 @@
 --
 -- All tables use utf8mb4 so titles and synopses can hold the full Unicode range.
 
-CREATE DATABASE IF NOT EXISTS film_api
-  CHARACTER SET utf8mb4
-  COLLATE utf8mb4_unicode_ci;
-
-USE film_api;
-
 -- ---------------------------------------------------------------------------
 -- users: registered accounts.
 -- ---------------------------------------------------------------------------
