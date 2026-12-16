@@ -143,7 +143,7 @@ export default function CatalogSyncPanel({ adminKey, refreshTrigger = 0 }) {
             Sinkronisasi Katalog Otomatis
           </h2>
           <p className="text-xs text-slate-400 mt-1">
-            Perbarui katalog film dari Internet Archive secara otomatis maupun manual.
+            Perbarui katalog film &amp; serial TV dari mirror IDLIX aktif secara otomatis maupun manual.
           </p>
         </div>
 

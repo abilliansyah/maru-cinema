@@ -834,7 +834,7 @@ export default function WatchPage() {
           <video
             ref={videoRef}
             className="w-full h-full object-contain"
-            crossOrigin={isHls ? 'anonymous' : undefined}
+            crossOrigin="anonymous"
             style={{
               imageRendering: '-webkit-optimize-contrast',
             }}

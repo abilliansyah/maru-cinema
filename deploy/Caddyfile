@@ -1,9 +1,8 @@
 {$SITE_ADDRESS::80} {
-	# SSE Nobar: proxy langsung ke Go backend tanpa buffering agar event sync & chat stabil
+	# SSE Nobar: matikan buffering agar event sync dan chat langsung terkirim real-time
 	@nobar_sse path /api/nobar/rooms/*/events
 	handle @nobar_sse {
-		uri strip_prefix /api
-		reverse_proxy backend:8080 {
+		reverse_proxy frontend:3000 {
 			flush_interval -1
 			transport http {
 				read_timeout 0

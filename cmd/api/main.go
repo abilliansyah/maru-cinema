@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"strings"
@@ -14,7 +15,6 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 
-	"github.com/abilliansyah/film-api/internal/archive"
 	"github.com/abilliansyah/film-api/internal/auth"
 	"github.com/abilliansyah/film-api/internal/config"
 	"github.com/abilliansyah/film-api/internal/domain"
@@ -55,15 +55,14 @@ func run() error {
 	defer db.Close()
 	slog.Info("connected to MySQL")
 
-	// 3. Build Internet Archive streaming/catalog adapters (plus legacy IDLIX adapters for existing series/admin routes)
+	// 3. Build IDLIX & Mirror infrastructure adapters
 	mirrorStore := repository.NewMirrorStore(db)
 	mirrorMgr := idlix.NewMirrorManagerWithStore(nil, &mirrorStoreAdapter{store: mirrorStore})
 	defer mirrorMgr.Close()
 
 	settingsStore := repository.NewSettingsStore(db)
 	idlixResolver := idlix.NewResolverWithStore(mirrorMgr, settingsStore)
-	archiveResolver := archive.NewResolver()
-	signer := newProductionSigner(archiveResolver)
+	signer := newProductionSigner(idlixResolver)
 	epResolver := newSeriesEpisodeResolver(idlixResolver)
 	seriesFetcher := idlix.NewSeriesFetcher(mirrorMgr)
 
@@ -93,7 +92,6 @@ func run() error {
 	catalogSvc := service.NewCatalogService(films)
 	seriesSvc := service.NewSeriesService(seriesRepo, seriesFetcher)
 	playbackSvc := service.NewPlaybackService(films, signer)
-	playbackSvc.SetSubtitleFetcher(signer)
 	watchlistSvc := service.NewWatchlistService(watchlists, films, seriesRepo, clock)
 	historySvc := service.NewHistoryService(historyRepo)
 	profileSvc := service.NewProfileService(users, films, seriesRepo)
@@ -119,10 +117,10 @@ func run() error {
 	defer syncCancel()
 	startAuthCleanupLoop(syncCtx, sessionSvc, accountSvc)
 	startNobarCleanupLoop(syncCtx, nobarSvc)
-	catalogSyncer := archive.NewCatalogSyncer(db, time.Duration(cfg.SyncIntervalHours)*time.Hour)
+	catalogSyncer := idlix.NewCatalogSyncer(db, mirrorMgr, time.Duration(cfg.SyncIntervalHours)*time.Hour)
 	if cfg.SyncIntervalHours > 0 {
 		catalogSyncer.Start(syncCtx)
-		slog.Info("internet archive catalog auto-sync started", "interval_hours", cfg.SyncIntervalHours)
+		slog.Info("catalog auto-sync started", "interval_hours", cfg.SyncIntervalHours)
 	}
 	adminHandler.SetSyncer(catalogSyncer)
 
@@ -203,52 +201,52 @@ type realClock struct{}
 
 func (realClock) Now() time.Time { return time.Now() }
 
-// productionSigner implements service.PlaybackSigner for Internet Archive and direct media streams.
+// productionSigner implements service.PlaybackSigner for IDLIX and direct media streams.
 type productionSigner struct {
-	resolver *archive.Resolver
+	resolver *idlix.Resolver
 }
 
-func newProductionSigner(r *archive.Resolver) *productionSigner {
+func newProductionSigner(r *idlix.Resolver) *productionSigner {
 	return &productionSigner{resolver: r}
 }
 
 func (s *productionSigner) Sign(ctx context.Context, film domain.Film, ttl time.Duration) (domain.PlaybackInfo, error) {
-	streamURL := strings.TrimSpace(film.StreamURL)
+	streamURL := film.StreamURL
 
-	// 1. If the film references an Internet Archive item, resolve its direct MP4 stream + same-origin WebVTT subtitles.
-	if archive.IsArchiveReference(streamURL) {
-		playbackInfo, err := s.resolver.ResolveStreamForSlug(ctx, streamURL, film.Slug)
+	// 1. If the film is IDLIX content (contains "idlix" or "api/watch"), resolve genuine direct HLS master playlist
+	if strings.Contains(streamURL, "idlix") || strings.Contains(streamURL, "api/watch") {
+		targetSlug := film.Slug
+		if u, err := url.Parse(streamURL); err == nil {
+			if qSlug := u.Query().Get("slug"); qSlug != "" {
+				targetSlug = qSlug
+			}
+		}
+		playbackInfo, err := s.resolver.ResolveIDLIXStream(ctx, targetSlug)
+		if err != nil && film.ReleaseYear > 0 && strings.Contains(err.Error(), "not found on IDLIX") {
+			yearSuffix := fmt.Sprintf("-%d", film.ReleaseYear)
+			if !strings.HasSuffix(targetSlug, yearSuffix) {
+				slugWithYear := targetSlug + yearSuffix
+				if infoWithYear, err2 := s.resolver.ResolveIDLIXStream(ctx, slugWithYear); err2 == nil && infoWithYear.URL != "" {
+					return infoWithYear, nil
+				} else if err2 != nil {
+					err = err2
+				}
+			}
+		}
 		if err == nil && playbackInfo.URL != "" {
 			return playbackInfo, nil
 		}
-		slog.Warn("Internet Archive stream resolution failed", "slug", film.Slug, "stream_url", streamURL, "error", err)
+		slog.Warn("IDLIX Pentos stream resolution failed", "slug", film.Slug, "target_slug", targetSlug, "error", err)
 		return domain.PlaybackInfo{}, fmt.Errorf("video stream not ready or upstream server busy: %w", err)
 	}
 
-	// 2. Reject legacy IDLIX references cleanly instead of hanging on Cloudflare.
-	if strings.Contains(streamURL, "idlix") || strings.Contains(streamURL, "api/watch") {
-		return domain.PlaybackInfo{}, fmt.Errorf("film ini masih memakai sumber IDLIX lama; silakan impor dari Internet Archive")
-	}
-
-	// 3. Direct valid stream URL (e.g. direct MP4 or HLS .m3u8)
+	// 2. Direct valid stream URL (not ad XML or gambling redirects)
 	if streamURL != "" && !strings.Contains(streamURL, "api/watch/session/media") && !strings.Contains(streamURL, "asia9sports") {
 		return domain.PlaybackInfo{URL: streamURL}, nil
 	}
 
 	// No valid stream URL -> return explicit error (never fallback to trailers)
 	return domain.PlaybackInfo{}, fmt.Errorf("stream URL is not available for this film")
-}
-
-func (s *productionSigner) FetchSubtitle(ctx context.Context, film domain.Film, fileName string) (string, error) {
-	streamURL := strings.TrimSpace(film.StreamURL)
-	if !archive.IsArchiveReference(streamURL) {
-		return "", service.ErrSubtitleNotFound
-	}
-	vtt, err := s.resolver.FetchSubtitleVTT(ctx, streamURL, fileName)
-	if errors.Is(err, archive.ErrSubtitleNotFound) || errors.Is(err, archive.ErrInvalidIdentifier) {
-		return "", service.ErrSubtitleNotFound
-	}
-	return vtt, err
 }
 
 // mirrorStoreAdapter adapts repository.MirrorStore to idlix.MirrorPersistence.
