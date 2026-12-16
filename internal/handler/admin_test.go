@@ -722,3 +722,56 @@ func TestAdminHandler_CookiesDiagnosticsAndProbe(t *testing.T) {
 		t.Errorf("delResp health_status = %v, want %q", delResp["health_status"], idlix.CookieHealthUnconfigured)
 	}
 }
+
+func TestAdminHandler_RefreshCookies(t *testing.T) {
+	// 1. Without SOLVER_URL configured -> 503
+	mm := idlix.NewMirrorManager([]string{"https://example.com"})
+	resolver := idlix.NewResolver(mm)
+	h := handler.NewAdminHandler(resolver, mm)
+	r := chi.NewRouter()
+	h.Routes(r)
+
+	reqUnconf := httptest.NewRequest(http.MethodPost, "/idlix-cookies/refresh", nil)
+	recUnconf := httptest.NewRecorder()
+	r.ServeHTTP(recUnconf, reqUnconf)
+	if recUnconf.Code != http.StatusServiceUnavailable {
+		t.Fatalf("POST /idlix-cookies/refresh without solver status = %d, want 503; body = %s", recUnconf.Code, recUnconf.Body.String())
+	}
+
+	// 2. With mock session-solver -> 200 OK and cookies updated
+	solverSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"ok":          true,
+			"url":         r.URL.Query().Get("url"),
+			"status":      200,
+			"userAgent":   "TestBrowser/1.0",
+			"cookie":      "cf_clearance=abc123; session=xyz789",
+			"cookieCount": 2,
+		})
+	}))
+	defer solverSrv.Close()
+
+	resolver.SetSolverURL(solverSrv.URL)
+
+	reqOK := httptest.NewRequest(http.MethodPost, "/idlix-cookies/refresh", nil)
+	recOK := httptest.NewRecorder()
+	r.ServeHTTP(recOK, reqOK)
+	if recOK.Code != http.StatusOK {
+		t.Fatalf("POST /idlix-cookies/refresh status = %d, want 200; body = %s", recOK.Code, recOK.Body.String())
+	}
+	if got := recOK.Header().Get("Cache-Control"); got != "private, no-store" {
+		t.Errorf("Cache-Control = %q, want private, no-store", got)
+	}
+
+	var resp map[string]any
+	if err := json.NewDecoder(recOK.Body).Decode(&resp); err != nil {
+		t.Fatalf("decode refresh response: %v", err)
+	}
+	if resp["success"] != true || resp["configured"] != true {
+		t.Errorf("unexpected refresh response: %+v", resp)
+	}
+	if resp["health_status"] != idlix.CookieHealthUntested {
+		t.Errorf("health_status = %v, want %q", resp["health_status"], idlix.CookieHealthUntested)
+	}
+}

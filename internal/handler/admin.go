@@ -50,6 +50,7 @@ func (h *AdminHandler) Routes(r chi.Router) {
 	r.Get("/idlix-cookies", h.HandleGetCookiesStatus)
 	r.Post("/idlix-cookies", h.HandleSetPremiumCookies)
 	r.Post("/idlix-cookies/test", h.HandleTestCookies)
+	r.Post("/idlix-cookies/refresh", h.HandleRefreshCookies)
 	r.Delete("/idlix-cookies", h.HandleClearCookies)
 	r.Get("/idlix-mirrors", h.HandleGetMirrors)
 	r.Post("/idlix-mirrors/discover", h.HandleDiscoverMirrors)
@@ -124,6 +125,38 @@ func (h *AdminHandler) HandleTestCookies(w http.ResponseWriter, r *http.Request)
 	res := h.resolver.TestCookies(ctx)
 	slog.Info("idlix cookie probe completed", "ok", res.OK, "health_status", res.HealthStatus, "http_status", res.HTTPStatus, "active_mirror", res.ActiveMirror)
 	writeJSON(w, http.StatusOK, res)
+}
+
+// HandleRefreshCookies triggers session-solver to obtain a fresh IDLIX cookie + User-Agent pair.
+func (h *AdminHandler) HandleRefreshCookies(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	if h.resolver == nil {
+		writeError(w, http.StatusServiceUnavailable, "IDLIX resolver is not configured")
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+
+	details, err := h.resolver.RefreshCookiesFromSolver(ctx)
+	if err != nil {
+		slog.Warn("idlix cookie refresh failed", "error", err)
+		status := http.StatusBadGateway
+		if strings.Contains(err.Error(), "belum dikonfigurasi") {
+			status = http.StatusServiceUnavailable
+		}
+		writeError(w, status, err.Error())
+		return
+	}
+
+	slog.Info("idlix cookies refreshed via session-solver", "length", details.Length, "health_status", details.HealthStatus)
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"success":       true,
+		"configured":    details.Configured,
+		"length":        details.Length,
+		"health_status": details.HealthStatus,
+		"message":       "IDLIX session cookies refreshed via session-solver.",
+	})
 }
 
 // HandleClearCookies removes stored IDLIX session/premium cookies.
