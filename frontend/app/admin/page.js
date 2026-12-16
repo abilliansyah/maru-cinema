@@ -116,9 +116,9 @@ function AdminKeyGate({ onAuthenticated, initialError = null }) {
     try {
       setLoading(true);
       setError(null);
-      const data = await admin.getMirrors(trimmed);
+      await admin.getSyncStatus(trimmed);
       sessionStorage.setItem(ADMIN_KEY_STORAGE, trimmed);
-      onAuthenticated(trimmed, data);
+      onAuthenticated(trimmed);
     } catch (err) {
       if (err instanceof APIError && (err.status === 401 || err.status === 403)) {
         setError('Admin Key tidak valid atau ditolak server.');
@@ -144,7 +144,7 @@ function AdminKeyGate({ onAuthenticated, initialError = null }) {
 
           <h1 className="text-xl font-bold text-white mb-1 text-center">Admin Panel</h1>
           <p className="text-xs text-slate-400 mb-6 text-center">
-            Masukkan Admin Key untuk mengelola mirror IDLIX.
+            Masukkan Admin Key untuk mengelola katalog &amp; sinkronisasi MARU.
           </p>
 
           {error && (
@@ -267,16 +267,20 @@ export default function AdminPage() {
 
     let cancelled = false;
     admin
-      .getMirrors(saved)
-      .then((data) => {
+      .getSyncStatus(saved)
+      .then(() => {
         if (cancelled) return;
         setAdminKey(saved);
-        applyMirrorData(data);
-        return admin.getCookiesStatus(saved).catch(() => null);
+        return Promise.all([
+          admin.getMirrors(saved).catch(() => null),
+          admin.getCookiesStatus(saved).catch(() => null),
+        ]);
       })
-      .then((cookieStatus) => {
-        if (cancelled || !cookieStatus) return;
-        applyCookieStatus(cookieStatus);
+      .then((res) => {
+        if (cancelled || !res) return;
+        const [mirrorData, cookieStatus] = res;
+        if (mirrorData) applyMirrorData(mirrorData);
+        if (cookieStatus) applyCookieStatus(cookieStatus);
       })
       .catch((err) => {
         if (cancelled) return;
@@ -284,7 +288,7 @@ export default function AdminPage() {
         if (err instanceof APIError && (err.status === 401 || err.status === 403)) {
           setGateError('Sesi Admin Key berakhir atau tidak valid. Silakan masukkan kembali.');
         } else {
-          setGateError(err.message || 'Gagal memuat status mirror.');
+          setGateError(err.message || 'Gagal memuat status admin.');
         }
       })
       .finally(() => {
@@ -296,10 +300,15 @@ export default function AdminPage() {
     };
   }, [applyMirrorData, applyCookieStatus]);
 
-  const handleAuthenticated = (key, initialData) => {
+  const handleAuthenticated = (key) => {
     setAdminKey(key);
     setGateError(null);
-    applyMirrorData(initialData);
+    admin
+      .getMirrors(key)
+      .then((data) => {
+        if (data) applyMirrorData(data);
+      })
+      .catch(() => {});
     admin
       .getCookiesStatus(key)
       .then((cookieStatus) => {
@@ -516,22 +525,13 @@ export default function AdminPage() {
             <div>
               <h1 className="text-2xl font-bold text-white flex items-center gap-2.5">
                 <Globe weight="duotone" className="w-6 h-6 text-rose-500" />
-                Manajemen Mirror IDLIX
+                Panel Admin MARU
               </h1>
               <p className="text-sm text-slate-400 mt-1">
-                Pantau kesehatan mirror, jalankan auto-discovery, atau kelola mirror aktif secara manual.
+                Kelola sinkronisasi katalog film otomatis serta pencarian &amp; impor dari Internet Archive.
               </p>
             </div>
             <div className="flex items-center gap-2.5">
-              <button
-                type="button"
-                onClick={handleDiscover}
-                disabled={discovering}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-md bg-[#e11d48] hover:bg-[#be123c] text-white text-sm font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <ArrowsClockwise weight="bold" className={`w-4 h-4 ${discovering ? 'animate-spin' : ''}`} />
-                {discovering ? 'Memindai...' : 'Auto-Discover Sekarang'}
-              </button>
               <button
                 type="button"
                 onClick={handleLogout}
@@ -560,6 +560,40 @@ export default function AdminPage() {
               <span>{feedback.message}</span>
             </div>
           )}
+
+          {/* Catalog Auto-Sync & Backfill Panel */}
+          <CatalogSyncPanel adminKey={adminKey} refreshTrigger={syncRefreshTick} />
+
+          {/* Internet Archive Live Search & On-Demand Import Panel */}
+          <IDLIXImportPanel
+            adminKey={adminKey}
+            onImported={() => setSyncRefreshTick((n) => n + 1)}
+          />
+
+          {/* Legacy IDLIX Mirror & Cookie Management (collapsed by default) */}
+          <details className="bg-[#14181c] border border-white/[0.08] rounded-lg p-5 group">
+            <summary className="cursor-pointer list-none flex flex-wrap items-center justify-between gap-3 text-sm font-semibold text-slate-300 hover:text-white transition-colors">
+              <span className="flex items-center gap-2">
+                <Key weight="duotone" className="w-4 h-4 text-slate-400" />
+                Pengaturan Legacy (Mirror &amp; Cookie IDLIX)
+              </span>
+              <span className="text-xs font-normal text-slate-500 group-open:hidden">
+                Klik untuk membuka
+              </span>
+            </summary>
+
+            <div className="mt-5 space-y-5">
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={handleDiscover}
+                  disabled={discovering}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-md bg-[#e11d48] hover:bg-[#be123c] text-white text-sm font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <ArrowsClockwise weight="bold" className={`w-4 h-4 ${discovering ? 'animate-spin' : ''}`} />
+                  {discovering ? 'Memindai...' : 'Auto-Discover Sekarang'}
+                </button>
+              </div>
 
           {/* Active Mirror Banner */}
           <section className="bg-[#14181c] border border-white/[0.08] rounded-lg p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -811,15 +845,8 @@ export default function AdminPage() {
               </div>
             </form>
           </section>
-
-          {/* Catalog Auto-Sync & Backfill Panel */}
-          <CatalogSyncPanel adminKey={adminKey} refreshTrigger={syncRefreshTick} />
-
-          {/* IDLIX Live Search & On-Demand Import Panel */}
-          <IDLIXImportPanel
-            adminKey={adminKey}
-            onImported={() => setSyncRefreshTick((n) => n + 1)}
-          />
+            </div>
+          </details>
         </div>
       </main>
       <Footer />

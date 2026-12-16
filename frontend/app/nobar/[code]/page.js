@@ -1024,7 +1024,7 @@ export default function NobarRoomPage() {
               <video
                 ref={videoRef}
                 playsInline
-                crossOrigin="anonymous"
+                crossOrigin={isHls ? 'anonymous' : undefined}
                 className="w-full h-full object-contain bg-black"
                 onClick={() => {
                   if (isHost) {
