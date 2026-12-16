@@ -25,6 +25,7 @@ const (
 	defaultUserAgent = "MARUCinema/1.0 (+https://archive.org)"
 	maxCacheEntries  = 1000
 	streamCacheTTL   = 2 * time.Hour
+	maxSubtitleBytes = 2 << 20
 )
 
 // ErrInvalidIdentifier is returned when an Internet Archive identifier fails validation.
@@ -33,7 +34,13 @@ var ErrInvalidIdentifier = errors.New("invalid internet archive identifier")
 // ErrNoPlayableStream is returned when an Internet Archive item has no playable MP4 file.
 var ErrNoPlayableStream = errors.New("no playable mp4 stream found on internet archive")
 
-var validIdentifierRe = regexp.MustCompile(`^[a-zA-Z0-9._-]+$`)
+// ErrSubtitleNotFound is returned when a requested subtitle file is missing or not allowlisted.
+var ErrSubtitleNotFound = errors.New("subtitle file not found on internet archive")
+
+var (
+	validIdentifierRe = regexp.MustCompile(`^[a-zA-Z0-9._-]+$`)
+	srtTimestampRe    = regexp.MustCompile(`(\d{2}:\d{2}:\d{2}),(\d{3})`)
+)
 
 type cachedStream struct {
 	info      domain.PlaybackInfo
@@ -170,19 +177,27 @@ func IsArchiveReference(streamURL string) bool {
 // ResolveStream resolves a direct progressive MP4 stream URL (and any WebVTT subtitles)
 // for the given Internet Archive identifier.
 func (r *Resolver) ResolveStream(ctx context.Context, identifier string) (domain.PlaybackInfo, error) {
+	return r.ResolveStreamForSlug(ctx, identifier, "")
+}
+
+// ResolveStreamForSlug resolves a direct progressive MP4 stream URL and subtitles for the given
+// Internet Archive identifier. When filmSlug is non-empty, both .vtt and .srt subtitles are
+// returned pointing to the same-origin /api/films/{slug}/subtitles proxy endpoint.
+func (r *Resolver) ResolveStreamForSlug(ctx context.Context, identifier, filmSlug string) (domain.PlaybackInfo, error) {
 	id, ok := ExtractIdentifier(identifier)
 	if !ok {
 		return domain.PlaybackInfo{}, fmt.Errorf("%w: %q", ErrInvalidIdentifier, identifier)
 	}
+	cacheKey := id + "|" + strings.TrimSpace(filmSlug)
 
 	for {
 		r.mu.Lock()
-		if entry, exists := r.cache[id]; exists && time.Now().Before(entry.expiresAt) {
+		if entry, exists := r.cache[cacheKey]; exists && time.Now().Before(entry.expiresAt) {
 			info := entry.info
 			r.mu.Unlock()
 			return info, nil
 		}
-		if waitCh, busy := r.inflight[id]; busy {
+		if waitCh, busy := r.inflight[cacheKey]; busy {
 			r.mu.Unlock()
 			select {
 			case <-waitCh:
@@ -192,15 +207,15 @@ func (r *Resolver) ResolveStream(ctx context.Context, identifier string) (domain
 			}
 		}
 		waitCh := make(chan struct{})
-		r.inflight[id] = waitCh
+		r.inflight[cacheKey] = waitCh
 		baseURL := r.baseURL
 		client := r.client
 		r.mu.Unlock()
 
-		info, err := fetchArchivePlayback(ctx, client, baseURL, id)
+		info, err := fetchArchivePlayback(ctx, client, baseURL, id, strings.TrimSpace(filmSlug))
 
 		r.mu.Lock()
-		delete(r.inflight, id)
+		delete(r.inflight, cacheKey)
 		close(waitCh)
 		if err == nil && info.URL != "" {
 			if len(r.cache) >= maxCacheEntries {
@@ -209,7 +224,7 @@ func (r *Resolver) ResolveStream(ctx context.Context, identifier string) (domain
 					r.cache = make(map[string]cachedStream)
 				}
 			}
-			r.cache[id] = cachedStream{
+			r.cache[cacheKey] = cachedStream{
 				info:      info,
 				expiresAt: time.Now().Add(streamCacheTTL),
 			}
@@ -218,6 +233,97 @@ func (r *Resolver) ResolveStream(ctx context.Context, identifier string) (domain
 
 		return info, err
 	}
+}
+
+// FetchSubtitleVTT fetches an allowlisted .vtt or .srt file from the given Internet Archive item
+// and returns valid WebVTT text.
+func (r *Resolver) FetchSubtitleVTT(ctx context.Context, identifier, fileName string) (string, error) {
+	id, ok := ExtractIdentifier(identifier)
+	if !ok {
+		return "", fmt.Errorf("%w: %q", ErrInvalidIdentifier, identifier)
+	}
+	cleanFile := strings.TrimSpace(fileName)
+	if cleanFile == "" || strings.Contains(cleanFile, "..") || strings.Contains(cleanFile, "\\") {
+		return "", ErrSubtitleNotFound
+	}
+	lowerFile := strings.ToLower(cleanFile)
+	if !strings.HasSuffix(lowerFile, ".vtt") && !strings.HasSuffix(lowerFile, ".srt") {
+		return "", ErrSubtitleNotFound
+	}
+
+	r.mu.RLock()
+	baseURL := r.baseURL
+	client := r.client
+	r.mu.RUnlock()
+
+	meta, err := fetchMetadata(ctx, client, baseURL, id)
+	if err != nil {
+		return "", err
+	}
+
+	matched := false
+	for _, f := range meta.Files {
+		if strings.TrimSpace(f.Name) == cleanFile {
+			matched = true
+			break
+		}
+	}
+	if !matched {
+		return "", ErrSubtitleNotFound
+	}
+
+	downloadURL := buildDownloadURL(baseURL, id, cleanFile)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, downloadURL, nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("User-Agent", defaultUserAgent)
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("fetching subtitle from internet archive: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode == http.StatusNotFound {
+		return "", ErrSubtitleNotFound
+	}
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("internet archive subtitle HTTP %d", resp.StatusCode)
+	}
+
+	rawBytes, err := io.ReadAll(io.LimitReader(resp.Body, maxSubtitleBytes+1))
+	if err != nil {
+		return "", fmt.Errorf("reading subtitle body: %w", err)
+	}
+	if len(rawBytes) > maxSubtitleBytes {
+		return "", fmt.Errorf("subtitle file exceeds maximum size of %d bytes", maxSubtitleBytes)
+	}
+
+	text := strings.TrimPrefix(string(rawBytes), "\xef\xbb\xbf")
+	if strings.HasSuffix(lowerFile, ".srt") {
+		return ConvertSRTToWebVTT(text), nil
+	}
+	text = strings.ReplaceAll(text, "\r\n", "\n")
+	if !strings.HasPrefix(strings.TrimSpace(text), "WEBVTT") {
+		text = "WEBVTT\n\n" + text
+	}
+	return text, nil
+}
+
+// ConvertSRTToWebVTT converts SubRip (.srt) text into browser-compatible WebVTT.
+func ConvertSRTToWebVTT(srt string) string {
+	cleaned := strings.TrimPrefix(srt, "\xef\xbb\xbf")
+	cleaned = strings.ReplaceAll(cleaned, "\r\n", "\n")
+	cleaned = strings.ReplaceAll(cleaned, "\r", "\n")
+
+	lines := strings.Split(cleaned, "\n")
+	for i, line := range lines {
+		if strings.Contains(line, "-->") {
+			lines[i] = srtTimestampRe.ReplaceAllString(line, "$1.$2")
+		}
+	}
+	return "WEBVTT\n\n" + strings.TrimLeft(strings.Join(lines, "\n"), "\n")
 }
 
 func (r *Resolver) evictExpiredLocked() {
@@ -229,7 +335,7 @@ func (r *Resolver) evictExpiredLocked() {
 	}
 }
 
-func fetchArchivePlayback(ctx context.Context, client *http.Client, baseURL, identifier string) (domain.PlaybackInfo, error) {
+func fetchArchivePlayback(ctx context.Context, client *http.Client, baseURL, identifier, filmSlug string) (domain.PlaybackInfo, error) {
 	meta, err := fetchMetadata(ctx, client, baseURL, identifier)
 	if err != nil {
 		return domain.PlaybackInfo{}, err
@@ -241,7 +347,7 @@ func fetchArchivePlayback(ctx context.Context, client *http.Client, baseURL, ide
 	}
 
 	streamURL := buildDownloadURL(baseURL, identifier, mp4.Name)
-	subtitles := pickVTTSubtitles(baseURL, identifier, meta.Files)
+	subtitles := pickSubtitles(baseURL, identifier, filmSlug, meta.Files)
 
 	return domain.PlaybackInfo{
 		URL:       streamURL,
@@ -327,13 +433,26 @@ func pickBestMP4(files []archiveFile) (archiveFile, bool) {
 	return best, true
 }
 
-func pickVTTSubtitles(baseURL, identifier string, files []archiveFile) []domain.Subtitle {
-	var subs []domain.Subtitle
+func pickSubtitles(baseURL, identifier, filmSlug string, files []archiveFile) []domain.Subtitle {
+	var vtts []archiveFile
+	var srts []archiveFile
 	for _, f := range files {
 		name := strings.TrimSpace(f.Name)
-		if !strings.HasSuffix(strings.ToLower(name), ".vtt") {
+		if name == "" {
 			continue
 		}
+		lower := strings.ToLower(name)
+		if strings.HasSuffix(lower, ".vtt") {
+			vtts = append(vtts, f)
+		} else if filmSlug != "" && strings.HasSuffix(lower, ".srt") {
+			srts = append(srts, f)
+		}
+	}
+
+	ordered := append(vtts, srts...)
+	var subs []domain.Subtitle
+	for _, f := range ordered {
+		name := strings.TrimSpace(f.Name)
 		lang := "en"
 		label := "English"
 		lower := strings.ToLower(name)
@@ -341,10 +460,14 @@ func pickVTTSubtitles(baseURL, identifier string, files []archiveFile) []domain.
 			lang = "id"
 			label = "Bahasa Indonesia"
 		}
+		src := buildDownloadURL(baseURL, identifier, name)
+		if filmSlug != "" {
+			src = fmt.Sprintf("/api/films/%s/subtitles?file=%s", url.PathEscape(filmSlug), url.QueryEscape(name))
+		}
 		subs = append(subs, domain.Subtitle{
 			Lang:    lang,
 			Label:   label,
-			Src:     buildDownloadURL(baseURL, identifier, name),
+			Src:     src,
 			Default: len(subs) == 0,
 		})
 	}

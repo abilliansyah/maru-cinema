@@ -2,8 +2,10 @@ package archive
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 )
@@ -114,5 +116,91 @@ func TestResolveStreamReturnsErrorWhenNoMP4(t *testing.T) {
 	_, err := res.ResolveStream(context.Background(), "audio_only_item")
 	if err == nil {
 		t.Fatal("expected error when no MP4 stream is present")
+	}
+}
+
+func TestConvertSRTToWebVTT(t *testing.T) {
+	input := "\xef\xbb\xbf1\r\n00:00:01,500 --> 00:00:04,250\r\nHello, world!\r\nSecond line, still here.\r\n\r\n2\r\n00:01:02,000 --> 00:01:05,100\r\nNext cue\r\n"
+	got := ConvertSRTToWebVTT(input)
+	if !strings.HasPrefix(got, "WEBVTT\n\n") {
+		t.Fatalf("missing WEBVTT header: %q", got)
+	}
+	if !strings.Contains(got, "00:00:01.500 --> 00:00:04.250") {
+		t.Fatalf("timestamp comma not converted: %q", got)
+	}
+	if !strings.Contains(got, "Hello, world!") {
+		t.Fatalf("dialogue comma was mangled: %q", got)
+	}
+}
+
+func TestResolveStreamForSlugIncludesSRTAndFetchSubtitleVTT(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/metadata/his_girl_friday":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{
+				"metadata": {"title": "His Girl Friday"},
+				"files": [
+					{"name": "his_girl_friday.mp4", "format": "h.264", "size": "575274912"},
+					{"name": "his_girl_friday.asr.srt", "format": "SubRip", "size": "131456"}
+				]
+			}`))
+		case "/download/his_girl_friday/his_girl_friday.asr.srt":
+			_, _ = w.Write([]byte("1\r\n00:00:01,200 --> 00:00:03,400\r\nHi, Walter!\r\n"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	res := NewResolver()
+	res.SetBaseURL(srv.URL)
+	res.SetHTTPClient(srv.Client())
+
+	info, err := res.ResolveStreamForSlug(context.Background(), "his_girl_friday", "his-girl-friday")
+	if err != nil {
+		t.Fatalf("ResolveStreamForSlug failed: %v", err)
+	}
+	if len(info.Subtitles) != 1 || info.Subtitles[0].Src != "/api/films/his-girl-friday/subtitles?file=his_girl_friday.asr.srt" {
+		t.Fatalf("unexpected subtitles: %+v", info.Subtitles)
+	}
+
+	vtt, err := res.FetchSubtitleVTT(context.Background(), "his_girl_friday", "his_girl_friday.asr.srt")
+	if err != nil {
+		t.Fatalf("FetchSubtitleVTT failed: %v", err)
+	}
+	if !strings.HasPrefix(vtt, "WEBVTT\n\n") || !strings.Contains(vtt, "00:00:01.200 --> 00:00:03.400") {
+		t.Fatalf("unexpected VTT output: %q", vtt)
+	}
+
+	if _, err := res.FetchSubtitleVTT(context.Background(), "his_girl_friday", "../secret.srt"); !errors.Is(err, ErrSubtitleNotFound) {
+		t.Fatalf("expected ErrSubtitleNotFound for traversal, got %v", err)
+	}
+}
+
+func TestFetchSubtitleVTTRejectsOversized(t *testing.T) {
+	oversized := strings.Repeat("a", (2<<20)+64)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/metadata/big_sub_item":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{
+				"metadata": {"title": "Big Sub"},
+				"files": [{"name": "huge.srt", "format": "SubRip", "size": "3000000"}]
+			}`))
+		case "/download/big_sub_item/huge.srt":
+			_, _ = w.Write([]byte(oversized))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	res := NewResolver()
+	res.SetBaseURL(srv.URL)
+	res.SetHTTPClient(srv.Client())
+
+	if _, err := res.FetchSubtitleVTT(context.Background(), "big_sub_item", "huge.srt"); err == nil {
+		t.Fatal("expected error for oversized subtitle file")
 	}
 }
