@@ -30,4 +30,4 @@ USER maru
 
 EXPOSE 8080
 
-ENTRYPOINT ["/home/maru/maru-api"]
+CMD ["/home/maru/maru-api"]
