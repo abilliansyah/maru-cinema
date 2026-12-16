@@ -118,6 +118,7 @@ func run() error {
 	startAuthCleanupLoop(syncCtx, sessionSvc, accountSvc)
 	startNobarCleanupLoop(syncCtx, nobarSvc)
 	catalogSyncer := idlix.NewCatalogSyncer(db, mirrorMgr, time.Duration(cfg.SyncIntervalHours)*time.Hour)
+	catalogSyncer.SetResolver(idlixResolver)
 	if cfg.SyncIntervalHours > 0 {
 		catalogSyncer.Start(syncCtx)
 		slog.Info("catalog auto-sync started", "interval_hours", cfg.SyncIntervalHours)

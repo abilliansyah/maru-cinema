@@ -97,6 +97,7 @@ type CatalogSyncer struct {
 
 	mu             sync.Mutex
 	client         *http.Client
+	resolver       *Resolver
 	initialDelay   time.Duration
 	baseCtx        context.Context
 	done           chan struct{}
@@ -133,6 +134,20 @@ func (s *CatalogSyncer) SetHTTPClient(client *http.Client) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.client = client
+}
+
+// SetResolver attaches an IDLIX Resolver so catalog requests reuse session cookies,
+// matching User-Agent, and automatic session-solver refresh on HTTP 403.
+func (s *CatalogSyncer) SetResolver(r *Resolver) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.resolver = r
+}
+
+func (s *CatalogSyncer) getResolver() *Resolver {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.resolver
 }
 
 // SetInitialDelay overrides the initial wait before the first auto-sync run (useful for tests).
@@ -1148,25 +1163,51 @@ func (s *CatalogSyncer) fetchSeasonEpisodes(ctx context.Context, baseURL, series
 }
 
 func (s *CatalogSyncer) getJSON(ctx context.Context, baseURL, targetURL string, out any) error {
+	status, err := s.doGetJSON(ctx, baseURL, targetURL, out)
+	if err != nil && status == http.StatusForbidden {
+		if resolver := s.getResolver(); resolver != nil && resolver.hasSolver() {
+			log.Printf("[CatalogSyncer] HTTP 403 on %s, refreshing session via session-solver...", targetURL)
+			if _, rErr := resolver.RefreshCookiesFromSolver(ctx); rErr == nil {
+				_, err = s.doGetJSON(ctx, baseURL, targetURL, out)
+				return err
+			} else {
+				log.Printf("[CatalogSyncer] Session-solver refresh failed: %v", rErr)
+			}
+		}
+	}
+	return err
+}
+
+func (s *CatalogSyncer) doGetJSON(ctx context.Context, baseURL, targetURL string, out any) (int, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	ingest.SetBrowserHeaders(req)
 	req.Header.Set("Accept", "application/json, text/plain, */*")
 	req.Header.Set("Referer", baseURL+"/")
 
+	if resolver := s.getResolver(); resolver != nil {
+		cookie, ua := resolver.getSessionCredentials()
+		if ua != "" {
+			req.Header.Set("User-Agent", ua)
+		}
+		if cookie != "" {
+			req.Header.Set("Cookie", cookie)
+		}
+	}
+
 	resp, err := s.httpClient().Do(req)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("HTTP %d", resp.StatusCode)
+		return resp.StatusCode, fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
 
-	return json.NewDecoder(resp.Body).Decode(out)
+	return resp.StatusCode, json.NewDecoder(resp.Body).Decode(out)
 }
 
 func (s *CatalogSyncer) fetchExistingSlugs(ctx context.Context, table string, slugs []string) (map[string]bool, error) {

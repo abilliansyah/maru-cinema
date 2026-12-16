@@ -51,6 +51,17 @@ func (r *Resolver) getUserAgent() string {
 	return ua
 }
 
+func (r *Resolver) getSessionCredentials() (cookie string, userAgent string) {
+	r.mu.RLock()
+	cookie = r.premiumCookies
+	ua := strings.TrimSpace(r.userAgent)
+	r.mu.RUnlock()
+	if ua == "" {
+		ua = defaultBrowserUserAgent
+	}
+	return cookie, ua
+}
+
 // SetSessionCredentials stores both cookie header and matching User-Agent in memory and app_settings.
 func (r *Resolver) SetSessionCredentials(cookieString, userAgent string) {
 	trimmedCookie := strings.TrimSpace(cookieString)
