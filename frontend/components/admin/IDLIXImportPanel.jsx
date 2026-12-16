@@ -62,7 +62,7 @@ export default function IDLIXImportPanel({ adminKey, onImported }) {
         setQuery('');
         onImported?.();
       } catch (err) {
-        setError(err.message || 'Gagal mengimpor dari URL IDLIX.');
+        setError(err.message || 'Gagal mengimpor dari URL Internet Archive.');
       } finally {
         setSearching(false);
       }
@@ -75,7 +75,7 @@ export default function IDLIXImportPanel({ adminKey, onImported }) {
       setResults(Array.isArray(data) ? data : []);
       setHasSearched(true);
     } catch (err) {
-      setError(err.message || 'Gagal mencari di IDLIX.');
+      setError(err.message || 'Gagal mencari di Internet Archive.');
       setResults([]);
     } finally {
       setSearching(false);
@@ -111,10 +111,10 @@ export default function IDLIXImportPanel({ adminKey, onImported }) {
       <div>
         <h2 className="text-base font-semibold text-white flex items-center gap-2">
           <MagnifyingGlass weight="duotone" className="w-5 h-5 text-rose-500" />
-          Cari &amp; Impor dari IDLIX
+          Cari &amp; Impor dari Internet Archive
         </h2>
         <p className="text-xs text-slate-400 mt-1">
-          Cari film atau serial yang belum ada di MARU, atau tempel URL IDLIX langsung.
+          Cari film public-domain yang belum ada di MARU, atau tempel URL archive.org/details/... langsung.
         </p>
       </div>
 
@@ -128,7 +128,7 @@ export default function IDLIXImportPanel({ adminKey, onImported }) {
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Ketik judul film/serial atau tempel URL IDLIX..."
+            placeholder="Ketik judul film atau tempel URL archive.org/details/..."
             className="w-full bg-zinc-900 border border-white/[0.1] rounded-lg pl-10 pr-4 py-2.5 text-white text-sm focus:border-rose-500 focus:outline-none placeholder-slate-500 transition-colors"
           />
         </div>
@@ -150,7 +150,7 @@ export default function IDLIXImportPanel({ adminKey, onImported }) {
               : 'Mencari...'
             : isDirectUrl
             ? 'Impor URL'
-            : 'Cari di IDLIX'}
+            : 'Cari di Archive'}
         </button>
       </form>
 
