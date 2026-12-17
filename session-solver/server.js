@@ -8,6 +8,9 @@ const SOLVE_TIMEOUT_MS = Number(process.env.SOLVE_TIMEOUT_MS || 45000);
 let activeSolve = null;
 
 async function solveSession(targetUrl) {
+  const startedAt = Date.now();
+  console.log(`[solver] start url=${targetUrl}`);
+
   const browser = await chromium.launch({
     headless: true,
     args: [
@@ -38,11 +41,12 @@ async function solveSession(targetUrl) {
 
     const deadline = Date.now() + SOLVE_TIMEOUT_MS;
     let cookies = [];
+    let title = "";
 
     while (Date.now() < deadline) {
       cookies = await context.cookies(targetUrl);
       const hasClearance = cookies.some((c) => c.name === "cf_clearance");
-      const title = await page.title().catch(() => "");
+      title = await page.title().catch(() => "");
       const isChallenge =
         title.toLowerCase().includes("just a moment") ||
         title.toLowerCase().includes("attention required");
@@ -53,13 +57,36 @@ async function solveSession(targetUrl) {
       await page.waitForTimeout(1500);
     }
 
+    // Tes langsung endpoint API dari dalam browser Playwright (TLS & IP yang sama)
+    const apiProbe = await page
+      .evaluate(async (base) => {
+        try {
+          const r = await fetch(`${base.replace(/\/$/, "")}/api/movies?page=1`, {
+            headers: { Accept: "application/json, text/plain, */*" },
+          });
+          return { status: r.status, ok: r.ok };
+        } catch (e) {
+          return { status: 0, ok: false, error: String(e) };
+        }
+      }, targetUrl)
+      .catch((e) => ({ status: 0, ok: false, error: String(e) }));
+
     const userAgent = await page.evaluate(() => navigator.userAgent);
     const cookieHeader = cookies.map((c) => `${c.name}=${c.value}`).join("; ");
+    const cookieNames = cookies.map((c) => c.name);
+    const hasClearance = cookieNames.includes("cf_clearance");
+
+    console.log(
+      `[solver] done in ${Date.now() - startedAt}ms | pageStatus=${response ? response.status() : 0} | title="${title}" | hasClearance=${hasClearance} | cookies=[${cookieNames.join(",")}] | apiProbeStatus=${apiProbe.status}`
+    );
 
     return {
       ok: true,
       url: page.url(),
       status: response ? response.status() : 0,
+      title,
+      hasClearance,
+      apiProbeStatus: apiProbe.status,
       userAgent,
       cookie: cookieHeader,
       cookieCount: cookies.length,
@@ -88,6 +115,7 @@ app.get("/session", async (req, res) => {
     const result = await activeSolve;
     res.json(result);
   } catch (err) {
+    console.error(`[solver] error url=${targetUrl}:`, err);
     res.status(500).json({
       ok: false,
       error: err instanceof Error ? err.message : String(err),
