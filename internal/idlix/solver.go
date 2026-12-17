@@ -170,3 +170,5 @@ func (r *Resolver) RefreshCookiesFromSolver(ctx context.Context) (CookieStatus, 
 
 	return r.GetCookieDetails(), nil
 }
+
+

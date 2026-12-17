@@ -76,6 +76,7 @@ type Resolver struct {
 	premiumCookies string
 	userAgent      string
 	solverURL      string
+	httpClient     *http.Client
 	solveMu        sync.Mutex
 	lastSolveAt    time.Time
 	cookieGen      uint64
@@ -174,6 +175,32 @@ func (r *Resolver) SetPremiumCookies(cookieString string) {
 		if err := r.store.SetSetting(ctx, idlixCookiesSettingKey, trimmed); err != nil {
 			log.Printf("[IDLIX] Warning: failed to persist cookies: %v", err)
 		}
+	}
+}
+
+func (r *Resolver) SetHTTPClient(client *http.Client) {
+	if client == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.httpClient = client
+}
+
+func (r *Resolver) newHTTPClient(timeout time.Duration, jar http.CookieJar) *http.Client {
+	r.mu.RLock()
+	custom := r.httpClient
+	r.mu.RUnlock()
+
+	var transport http.RoundTripper = newResolverTransport()
+	if custom != nil && custom.Transport != nil {
+		transport = custom.Transport
+	}
+
+	return &http.Client{
+		Timeout:   timeout,
+		Jar:       jar,
+		Transport: transport,
 	}
 }
 
@@ -332,6 +359,8 @@ func pickMovieID(items []idlixMovieMeta) string {
 
 // TestCookies performs a fast, read-only check against the active IDLIX mirror's play-info
 // endpoint using the currently configured cookies (never bypassing verification gates).
+// TestCookies performs a fast, read-only check against the active IDLIX mirror's play-info
+// endpoint using the currently configured cookies (never bypassing verification gates).
 func (r *Resolver) TestCookies(ctx context.Context) CookieTestResult {
 	checkedAt := time.Now()
 	if r.mirrors == nil {
@@ -360,11 +389,7 @@ func (r *Resolver) TestCookies(ctx context.Context) CookieTestResult {
 	ua := r.getUserAgent()
 
 	jar, _ := cookiejar.New(nil)
-	client := &http.Client{
-		Timeout:   15 * time.Second,
-		Jar:       jar,
-		Transport: newResolverTransport(),
-	}
+	client := r.newHTTPClient(15*time.Second, jar)
 	if premCookies != "" {
 		if idlixURL, err := url.Parse(baseMirror); err == nil {
 			jar.SetCookies(idlixURL, ParseCookieString(premCookies, idlixURL))
@@ -664,11 +689,7 @@ func (r *Resolver) resolveIDLIXStreamOnce(ctx context.Context, slug string) (dom
 	log.Printf("[IDLIX] Resolving genuine movie stream for slug: %s", slug)
 
 	jar, _ := cookiejar.New(nil)
-	client := &http.Client{
-		Timeout:   45 * time.Second,
-		Jar:       jar,
-		Transport: newResolverTransport(),
-	}
+	client := r.newHTTPClient(45*time.Second, jar)
 
 	baseMirror := r.mirrors.GetActiveMirror()
 
@@ -1003,11 +1024,7 @@ func (r *Resolver) resolveIDLIXEpisodeStreamOnce(ctx context.Context, seriesSlug
 	r.mu.RUnlock()
 
 	jar, _ := cookiejar.New(nil)
-	client := &http.Client{
-		Timeout:   45 * time.Second,
-		Jar:       jar,
-		Transport: newResolverTransport(),
-	}
+	client := r.newHTTPClient(45*time.Second, jar)
 
 	baseMirror := r.mirrors.GetActiveMirror()
 

@@ -4,15 +4,29 @@ import { chromium } from "playwright";
 const app = express();
 const PORT = process.env.PORT || 3000;
 const SOLVE_TIMEOUT_MS = Number(process.env.SOLVE_TIMEOUT_MS || 45000);
+const RAW_PROXY_URL = (process.env.IDLIX_PROXY_URL || process.env.PROXY_URL || "").trim();
 
 let activeSolve = null;
 
+function buildPlaywrightProxy(rawUrl) {
+  if (!rawUrl) return undefined;
+  const u = new URL(rawUrl);
+  const cfg = {
+    server: `${u.protocol}//${u.host}`,
+  };
+  if (u.username) cfg.username = decodeURIComponent(u.username);
+  if (u.password) cfg.password = decodeURIComponent(u.password);
+  return cfg;
+}
+
 async function solveSession(targetUrl) {
   const startedAt = Date.now();
-  console.log(`[solver] start url=${targetUrl}`);
+  const proxy = buildPlaywrightProxy(RAW_PROXY_URL);
+  console.log(`[solver] start url=${targetUrl} proxy=${proxy ? proxy.server : "direct"}`);
 
   const browser = await chromium.launch({
     headless: true,
+    proxy,
     args: [
       "--no-sandbox",
       "--disable-setuid-sandbox",
@@ -42,22 +56,27 @@ async function solveSession(targetUrl) {
     const deadline = Date.now() + SOLVE_TIMEOUT_MS;
     let cookies = [];
     let title = "";
+    let isBlocked = false;
 
     while (Date.now() < deadline) {
       cookies = await context.cookies(targetUrl);
-      const hasClearance = cookies.some((c) => c.name === "cf_clearance");
       title = await page.title().catch(() => "");
-      const isChallenge =
-        title.toLowerCase().includes("just a moment") ||
-        title.toLowerCase().includes("attention required");
+      const lowerTitle = title.toLowerCase();
 
-      if (hasClearance || (!isChallenge && cookies.length > 0)) {
+      if (lowerTitle.includes("attention required")) {
+        isBlocked = true;
+        break;
+      }
+
+      const isChallenge = lowerTitle.includes("just a moment");
+      const hasClearance = cookies.some((c) => c.name === "cf_clearance");
+
+      if (!isChallenge && (hasClearance || cookies.length > 0)) {
         break;
       }
       await page.waitForTimeout(1500);
     }
 
-    // Tes langsung endpoint API dari dalam browser Playwright (TLS & IP yang sama)
     const apiProbe = await page
       .evaluate(async (base) => {
         try {
@@ -80,6 +99,18 @@ async function solveSession(targetUrl) {
       `[solver] done in ${Date.now() - startedAt}ms | pageStatus=${response ? response.status() : 0} | title="${title}" | hasClearance=${hasClearance} | cookies=[${cookieNames.join(",")}] | apiProbeStatus=${apiProbe.status}`
     );
 
+    if (isBlocked || apiProbe.status === 403) {
+      return {
+        ok: false,
+        error: `Cloudflare blocked request (title="${title}", apiProbeStatus=${apiProbe.status})`,
+        url: page.url(),
+        status: response ? response.status() : 0,
+        title,
+        hasClearance,
+        apiProbeStatus: apiProbe.status,
+      };
+    }
+
     return {
       ok: true,
       url: page.url(),
@@ -97,7 +128,7 @@ async function solveSession(targetUrl) {
 }
 
 app.get("/health", (_req, res) => {
-  res.json({ status: "ok" });
+  res.json({ status: "ok", proxyConfigured: Boolean(RAW_PROXY_URL) });
 });
 
 app.get("/session", async (req, res) => {
@@ -113,6 +144,9 @@ app.get("/session", async (req, res) => {
       });
     }
     const result = await activeSolve;
+    if (!result.ok) {
+      return res.status(502).json(result);
+    }
     res.json(result);
   } catch (err) {
     console.error(`[solver] error url=${targetUrl}:`, err);
@@ -124,5 +158,5 @@ app.get("/session", async (req, res) => {
 });
 
 app.listen(PORT, "0.0.0.0", () => {
-  console.log(`session-solver listening on http://0.0.0.0:${PORT}`);
+  console.log(`session-solver listening on http://0.0.0.0:${PORT} (proxy=${RAW_PROXY_URL ? "configured" : "direct"})`);
 });

@@ -128,7 +128,16 @@ func run() error {
 		slog.Info("catalog auto-sync started", "interval_hours", cfg.SyncIntervalHours)
 	}
 	adminHandler.SetSyncer(catalogSyncer)
-
+	if cfg.IDLIXProxyURL != "" {
+	proxyClient, err := idlix.NewProxiedHTTPClient(cfg.IDLIXProxyURL)
+	if err != nil {
+		slog.Error("invalid IDLIX_PROXY_URL", "error", err)
+	} else {
+		idlixResolver.SetHTTPClient(proxyClient)
+		catalogSyncer.SetHTTPClient(proxyClient)
+		slog.Info("IDLIX proxy configured")
+		}
+	}
 	// 7. Wire routes
 	handlerHTTP := router.New(router.Deps{
 		Catalog:        catalogHandler,
@@ -369,4 +378,5 @@ func startNobarCleanupLoop(ctx context.Context, nobar *service.NobarService) {
 			}
 		}
 	}()
+	
 }
