@@ -5,18 +5,53 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 const SOLVE_TIMEOUT_MS = Number(process.env.SOLVE_TIMEOUT_MS || 45000);
 const RAW_PROXY_URL = (process.env.IDLIX_PROXY_URL || process.env.PROXY_URL || "").trim();
+const BASE_COOKIE_HEADER = (process.env.IDLIX_BASE_COOKIE || "").trim();
+const DEFAULT_UA =
+  process.env.IDLIX_USER_AGENT ||
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 let activeSolve = null;
 
 function buildPlaywrightProxy(rawUrl) {
   if (!rawUrl) return undefined;
   const u = new URL(rawUrl);
-  const cfg = {
-    server: `${u.protocol}//${u.host}`,
-  };
+  const cfg = { server: `${u.protocol}//${u.host}` };
   if (u.username) cfg.username = decodeURIComponent(u.username);
   if (u.password) cfg.password = decodeURIComponent(u.password);
   return cfg;
+}
+
+function parseCookieHeader(header, targetUrl) {
+  if (!header) return [];
+  const u = new URL(targetUrl);
+  return header
+    .split(";")
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .map((part) => {
+      const idx = part.indexOf("=");
+      if (idx <= 0) return null;
+      return {
+        name: part.slice(0, idx).trim(),
+        value: part.slice(idx + 1).trim(),
+        domain: u.hostname,
+        path: "/",
+      };
+    })
+    .filter(Boolean);
+}
+
+function mergeCookieHeaders(baseHeader, freshCookies) {
+  const map = new Map();
+  for (const c of parseCookieHeader(baseHeader, "https://z4.idlixku.com")) {
+    map.set(c.name, c.value);
+  }
+  for (const c of freshCookies) {
+    if (c?.name) map.set(c.name, c.value);
+  }
+  return Array.from(map.entries())
+    .map(([k, v]) => `${k}=${v}`)
+    .join("; ");
 }
 
 async function solveSession(targetUrl) {
@@ -37,13 +72,21 @@ async function solveSession(targetUrl) {
 
   try {
     const context = await browser.newContext({
+      userAgent: DEFAULT_UA,
       locale: "id-ID",
       timezoneId: "Asia/Jakarta",
       viewport: { width: 1366, height: 768 },
+      extraHTTPHeaders: {
+        "Accept-Language": "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7",
+      },
     });
 
-    const page = await context.newPage();
+    const seedCookies = parseCookieHeader(BASE_COOKIE_HEADER, targetUrl);
+    if (seedCookies.length > 0) {
+      await context.addCookies(seedCookies);
+    }
 
+    const page = await context.newPage();
     await page.addInitScript(() => {
       Object.defineProperty(navigator, "webdriver", { get: () => undefined });
     });
@@ -53,7 +96,7 @@ async function solveSession(targetUrl) {
       timeout: SOLVE_TIMEOUT_MS,
     });
 
-    const deadline = Date.now() + SOLVE_TIMEOUT_MS;
+    const deadline = Date.now() + Math.min(SOLVE_TIMEOUT_MS, 20000);
     let cookies = [];
     let title = "";
     let isBlocked = false;
@@ -70,7 +113,6 @@ async function solveSession(targetUrl) {
 
       const isChallenge = lowerTitle.includes("just a moment");
       const hasClearance = cookies.some((c) => c.name === "cf_clearance");
-
       if (!isChallenge && (hasClearance || cookies.length > 0)) {
         break;
       }
@@ -90,8 +132,7 @@ async function solveSession(targetUrl) {
       }, targetUrl)
       .catch((e) => ({ status: 0, ok: false, error: String(e) }));
 
-    const userAgent = await page.evaluate(() => navigator.userAgent);
-    const cookieHeader = cookies.map((c) => `${c.name}=${c.value}`).join("; ");
+    const cookieHeader = mergeCookieHeaders(BASE_COOKIE_HEADER, cookies);
     const cookieNames = cookies.map((c) => c.name);
     const hasClearance = cookieNames.includes("cf_clearance");
 
@@ -118,7 +159,7 @@ async function solveSession(targetUrl) {
       title,
       hasClearance,
       apiProbeStatus: apiProbe.status,
-      userAgent,
+      userAgent: DEFAULT_UA,
       cookie: cookieHeader,
       cookieCount: cookies.length,
     };
