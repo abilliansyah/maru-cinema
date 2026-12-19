@@ -51,7 +51,7 @@ type RawMovie struct {
 	Genres      any    `json:"genres"`
 }
 
-const defaultIDLIXBaseURL = "https://z3.idlixku.com"
+const defaultIDLIXBaseURL = "https://z4.idlixku.com"
 
 // resolveIngestBaseURL resolves the IDLIX base mirror URL from the -mirror flag,
 // the first entry in IDLIX_MIRRORS, or the default mirror fallback.
