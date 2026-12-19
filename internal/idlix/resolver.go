@@ -187,6 +187,17 @@ func (r *Resolver) SetHTTPClient(client *http.Client) {
 	r.httpClient = client
 }
 
+// SetUserAgent overrides the User-Agent header used for upstream IDLIX requests.
+func (r *Resolver) SetUserAgent(ua string) {
+	trimmed := strings.TrimSpace(ua)
+	if trimmed == "" {
+		return
+	}
+	r.mu.Lock()
+	r.userAgent = trimmed
+	r.mu.Unlock()
+}
+
 func (r *Resolver) newHTTPClient(timeout time.Duration, jar http.CookieJar) *http.Client {
 	r.mu.RLock()
 	custom := r.httpClient
@@ -385,14 +396,21 @@ func (r *Resolver) TestCookies(ctx context.Context) CookieTestResult {
 	r.mu.RLock()
 	premCookies := r.premiumCookies
 	gen := r.cookieGen
+	proxyConfigured := r.httpClient != nil
 	r.mu.RUnlock()
 	ua := r.getUserAgent()
 
 	jar, _ := cookiejar.New(nil)
 	client := r.newHTTPClient(15*time.Second, jar)
+	var cookieNames []string
 	if premCookies != "" {
 		if idlixURL, err := url.Parse(baseMirror); err == nil {
-			jar.SetCookies(idlixURL, ParseCookieString(premCookies, idlixURL))
+			parsedCookies := ParseCookieString(premCookies, idlixURL)
+			jar.SetCookies(idlixURL, parsedCookies)
+			cookieNames = make([]string, 0, len(parsedCookies))
+			for _, c := range parsedCookies {
+				cookieNames = append(cookieNames, c.Name)
+			}
 		}
 	}
 
@@ -408,10 +426,15 @@ func (r *Resolver) TestCookies(ctx context.Context) CookieTestResult {
 		}
 	}
 	moviesReq.Header.Set("User-Agent", ua)
+	moviesReq.Header.Set("Referer", fmt.Sprintf("%s/", baseMirror))
+	moviesReq.Header.Set("Origin", baseMirror)
 	moviesReq.Header.Set("Accept", "application/json, text/plain, */*")
+	moviesReq.Header.Set("Accept-Language", "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7")
 
 	moviesResp, err := client.Do(moviesReq)
 	if err != nil {
+		log.Printf("[IDLIX TestCookies] mirror=%s proxy=%v cookies=%d (%v) ua=%q error=%v",
+			baseMirror, proxyConfigured, len(cookieNames), cookieNames, ua, err)
 		return CookieTestResult{
 			OK:           false,
 			HealthStatus: CookieHealthError,
@@ -422,6 +445,11 @@ func (r *Resolver) TestCookies(ctx context.Context) CookieTestResult {
 	}
 	moviesBody, _ := io.ReadAll(io.LimitReader(moviesResp.Body, 256*1024))
 	moviesResp.Body.Close()
+
+	log.Printf("[IDLIX TestCookies] mirror=%s proxy=%v cookies=%d (%v) ua=%q status=%d cf_ray=%q cf_mitigated=%q server=%q content_type=%q",
+		baseMirror, proxyConfigured, len(cookieNames), cookieNames, ua, moviesResp.StatusCode,
+		moviesResp.Header.Get("CF-Ray"), moviesResp.Header.Get("Cf-Mitigated"),
+		moviesResp.Header.Get("Server"), moviesResp.Header.Get("Content-Type"))
 
 	if moviesResp.StatusCode != http.StatusOK {
 		return CookieTestResult{
@@ -459,7 +487,9 @@ func (r *Resolver) TestCookies(ctx context.Context) CookieTestResult {
 	}
 	infoReq.Header.Set("User-Agent", ua)
 	infoReq.Header.Set("Referer", fmt.Sprintf("%s/", baseMirror))
+	infoReq.Header.Set("Origin", baseMirror)
 	infoReq.Header.Set("Accept", "application/json, text/plain, */*")
+	infoReq.Header.Set("Accept-Language", "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7")
 
 	infoResp, err := client.Do(infoReq)
 	if err != nil {

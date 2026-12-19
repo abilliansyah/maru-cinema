@@ -25,7 +25,8 @@ type Config struct {
     AppBaseURL        string
     CookieSecure      bool
     SolverURL         string
-    IDLIXProxyURL  string
+    IDLIXProxyURL     string
+    IDLIXUserAgent    string
 }
 
 // Load reads configuration by first attempting to load .env files if present,
@@ -52,7 +53,8 @@ func LoadFromEnv() (Config, error) {
         AppBaseURL:        env("APP_BASE_URL", "http://localhost:3000"),
         CookieSecure:      strings.TrimSpace(os.Getenv("COOKIE_SECURE")) == "true",
         SolverURL:         strings.TrimSpace(os.Getenv("SOLVER_URL")),
-        IDLIXProxyURL: firstNonEmptyEnv("IDLIX_PROXY_URL", "PROXY_URL"),
+        IDLIXProxyURL:     firstNonEmptyEnv("IDLIX_PROXY_URL", "PROXY_URL"),
+        IDLIXUserAgent:    strings.TrimSpace(os.Getenv("IDLIX_USER_AGENT")),
     }
     if cfg.MySQLDSN == "" {
         return Config{}, fmt.Errorf("MYSQL_DSN is required")

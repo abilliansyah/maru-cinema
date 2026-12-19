@@ -128,6 +128,10 @@ func run() error {
 		slog.Info("catalog auto-sync started", "interval_hours", cfg.SyncIntervalHours)
 	}
 	adminHandler.SetSyncer(catalogSyncer)
+	if cfg.IDLIXUserAgent != "" {
+		idlixResolver.SetUserAgent(cfg.IDLIXUserAgent)
+		slog.Info("IDLIX user-agent configured from env")
+	}
 	if cfg.IDLIXProxyURL != "" {
 	proxyClient, err := idlix.NewProxiedHTTPClient(cfg.IDLIXProxyURL)
 	if err != nil {
