@@ -66,6 +66,10 @@ func run() error {
 		idlixResolver.SetSolverURL(cfg.SolverURL)
 		slog.Info("idlix session-solver configured", "url", cfg.SolverURL)
 	}
+	if cfg.DisableAutoSolver {
+		idlixResolver.SetDisableAutoSolver(true)
+		slog.Info("idlix automatic session-solver refresh disabled")
+	}
 	signer := newProductionSigner(idlixResolver)
 	epResolver := newSeriesEpisodeResolver(idlixResolver)
 	seriesFetcher := idlix.NewSeriesFetcher(mirrorMgr)
@@ -123,6 +127,9 @@ func run() error {
 	startNobarCleanupLoop(syncCtx, nobarSvc)
 	catalogSyncer := idlix.NewCatalogSyncer(db, mirrorMgr, time.Duration(cfg.SyncIntervalHours)*time.Hour)
 	catalogSyncer.SetResolver(idlixResolver)
+	if cfg.SyncAutoSolver && !cfg.DisableAutoSolver {
+		catalogSyncer.SetAllowAutoSolver(true)
+	}
 	if cfg.SyncIntervalHours > 0 {
 		catalogSyncer.Start(syncCtx)
 		slog.Info("catalog auto-sync started", "interval_hours", cfg.SyncIntervalHours)

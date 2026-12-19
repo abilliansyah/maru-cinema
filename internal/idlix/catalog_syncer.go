@@ -96,8 +96,9 @@ type CatalogSyncer struct {
 	interval time.Duration
 
 	mu             sync.Mutex
-	client         *http.Client
-	resolver       *Resolver
+	client          *http.Client
+	resolver        *Resolver
+	allowAutoSolver bool
 	initialDelay   time.Duration
 	baseCtx        context.Context
 	done           chan struct{}
@@ -124,6 +125,20 @@ func NewCatalogSyncer(db *sql.DB, mirrors *MirrorManager, interval time.Duration
 		initialDelay: defaultInitialSyncDelay,
 		done:         closedDone,
 	}
+}
+
+// SetAllowAutoSolver enables or disables automatic session-solver refresh on HTTP 403 in CatalogSyncer.
+func (s *CatalogSyncer) SetAllowAutoSolver(allow bool) {
+	s.mu.Lock()
+	s.allowAutoSolver = allow
+	s.mu.Unlock()
+}
+
+func (s *CatalogSyncer) canAutoSolve() bool {
+	s.mu.Lock()
+	allow := s.allowAutoSolver
+	s.mu.Unlock()
+	return allow
 }
 
 // SetHTTPClient overrides the HTTP client used for upstream IDLIX API calls (useful for tests).
@@ -1165,7 +1180,7 @@ func (s *CatalogSyncer) fetchSeasonEpisodes(ctx context.Context, baseURL, series
 func (s *CatalogSyncer) getJSON(ctx context.Context, baseURL, targetURL string, out any) error {
 	status, err := s.doGetJSON(ctx, baseURL, targetURL, out)
 	if err != nil && status == http.StatusForbidden {
-		if resolver := s.getResolver(); resolver != nil && resolver.hasSolver() {
+		if resolver := s.getResolver(); resolver != nil && resolver.autoSolverEnabled() && s.canAutoSolve() {
 			log.Printf("[CatalogSyncer] HTTP 403 on %s, refreshing session via session-solver...", targetURL)
 			if _, rErr := resolver.RefreshCookiesFromSolver(ctx); rErr == nil {
 				_, err = s.doGetJSON(ctx, baseURL, targetURL, out)
@@ -1173,6 +1188,8 @@ func (s *CatalogSyncer) getJSON(ctx context.Context, baseURL, targetURL string, 
 			} else {
 				log.Printf("[CatalogSyncer] Session-solver refresh failed: %v", rErr)
 			}
+		} else {
+			log.Printf("[CatalogSyncer] HTTP 403 on %s (auto-solver refresh disabled, keeping configured cookies)", targetURL)
 		}
 	}
 	return err

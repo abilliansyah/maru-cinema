@@ -74,9 +74,10 @@ type Resolver struct {
 	cache          map[string]idlixStreamEntry
 	inflight       map[string]chan struct{}
 	premiumCookies string
-	userAgent      string
-	solverURL      string
-	httpClient     *http.Client
+	userAgent        string
+	solverURL        string
+	disableAutoSolve bool
+	httpClient       *http.Client
 	solveMu        sync.Mutex
 	lastSolveAt    time.Time
 	cookieGen      uint64
@@ -113,7 +114,8 @@ func NewResolverWithStore(mirrors *MirrorManager, store CookiePersistence) *Reso
 			r.premiumCookies = trimmed
 			r.cookieGen = 1
 			r.cookieHealth = CookieHealthUntested
-			log.Printf("[IDLIX] Loaded persisted cookies (length: %d chars)", len(trimmed))
+			names := extractCookieNames(trimmed)
+			log.Printf("[IDLIX] LoadCookies: loaded %d cookies (keys=%v, length=%d chars)", len(names), names, len(trimmed))
 		}
 	}
 
@@ -167,7 +169,8 @@ func (r *Resolver) SetPremiumCookies(cookieString string) {
 	}
 	r.mu.Unlock()
 
-	log.Printf("[IDLIX] Premium cookies configured (length: %d chars)", len(trimmed))
+	names := extractCookieNames(trimmed)
+	log.Printf("[IDLIX] SaveCookies: configured %d cookies (keys=%v, length=%d chars)", len(names), names, len(trimmed))
 
 	if r.store != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), cookieStoreTimeout)
@@ -196,6 +199,20 @@ func (r *Resolver) SetUserAgent(ua string) {
 	r.mu.Lock()
 	r.userAgent = trimmed
 	r.mu.Unlock()
+}
+
+// SetDisableAutoSolver controls whether automatic background/stream session-solver refreshes are suppressed.
+func (r *Resolver) SetDisableAutoSolver(disable bool) {
+	r.mu.Lock()
+	r.disableAutoSolve = disable
+	r.mu.Unlock()
+}
+
+func (r *Resolver) autoSolverEnabled() bool {
+	r.mu.RLock()
+	enabled := r.solverURL != "" && !r.disableAutoSolve
+	r.mu.RUnlock()
+	return enabled
 }
 
 func (r *Resolver) newHTTPClient(timeout time.Duration, jar http.CookieJar) *http.Client {
@@ -663,7 +680,7 @@ func (r *Resolver) PrewarmFilms(slugs []string) {
 // If the upstream session is rejected and a session-solver is configured, it automatically refreshes cookies once and retries.
 func (r *Resolver) ResolveIDLIXStream(ctx context.Context, slug string) (domain.PlaybackInfo, error) {
 	info, err := r.resolveIDLIXStreamOnce(ctx, slug)
-	if err != nil && errors.Is(err, domain.ErrUpstreamSessionExpired) && r.hasSolver() {
+	if err != nil && errors.Is(err, domain.ErrUpstreamSessionExpired) && r.autoSolverEnabled() {
 		log.Printf("[IDLIX] Session expired for %s, refreshing via session-solver...", slug)
 		if _, rErr := r.RefreshCookiesFromSolver(ctx); rErr == nil {
 			return r.resolveIDLIXStreamOnce(ctx, slug)
@@ -1029,7 +1046,7 @@ func extractMetaFromHTML(ctx context.Context, client *http.Client, pageURL, user
 // If the upstream session is rejected and a session-solver is configured, it automatically refreshes cookies once and retries.
 func (r *Resolver) ResolveIDLIXEpisodeStream(ctx context.Context, seriesSlug string, seasonNum, episodeNum int, episodeID string) (domain.PlaybackInfo, error) {
 	info, err := r.resolveIDLIXEpisodeStreamOnce(ctx, seriesSlug, seasonNum, episodeNum, episodeID)
-	if err != nil && errors.Is(err, domain.ErrUpstreamSessionExpired) && r.hasSolver() {
+	if err != nil && errors.Is(err, domain.ErrUpstreamSessionExpired) && r.autoSolverEnabled() {
 		log.Printf("[IDLIX] Session expired for %s S%dE%d, refreshing via session-solver...", seriesSlug, seasonNum, episodeNum)
 		if _, rErr := r.RefreshCookiesFromSolver(ctx); rErr == nil {
 			return r.resolveIDLIXEpisodeStreamOnce(ctx, seriesSlug, seasonNum, episodeNum, episodeID)

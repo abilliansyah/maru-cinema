@@ -46,3 +46,13 @@ func ParseCookieString(cookieStr string, targetURL *url.URL) []*http.Cookie {
 	}
 	return cookies
 }
+
+// extractCookieNames returns parsed cookie key names without exposing values.
+func extractCookieNames(cookieStr string) []string {
+	parsed := ParseCookieString(cookieStr, nil)
+	names := make([]string, 0, len(parsed))
+	for _, c := range parsed {
+		names = append(names, c.Name)
+	}
+	return names
+}

@@ -25,6 +25,8 @@ type Config struct {
     AppBaseURL        string
     CookieSecure      bool
     SolverURL         string
+    DisableAutoSolver bool
+    SyncAutoSolver    bool
     IDLIXProxyURL     string
     IDLIXUserAgent    string
 }
@@ -53,6 +55,8 @@ func LoadFromEnv() (Config, error) {
         AppBaseURL:        env("APP_BASE_URL", "http://localhost:3000"),
         CookieSecure:      strings.TrimSpace(os.Getenv("COOKIE_SECURE")) == "true",
         SolverURL:         strings.TrimSpace(os.Getenv("SOLVER_URL")),
+        DisableAutoSolver: strings.TrimSpace(os.Getenv("IDLIX_DISABLE_AUTO_SOLVER")) == "true",
+        SyncAutoSolver:    strings.TrimSpace(os.Getenv("IDLIX_SYNC_AUTO_SOLVER")) == "true",
         IDLIXProxyURL:     firstNonEmptyEnv("IDLIX_PROXY_URL", "PROXY_URL"),
         IDLIXUserAgent:    strings.TrimSpace(os.Getenv("IDLIX_USER_AGENT")),
     }
