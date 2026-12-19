@@ -75,6 +75,7 @@ type Resolver struct {
 	inflight       map[string]chan struct{}
 	premiumCookies string
 	userAgent        string
+	envUserAgent     string
 	solverURL        string
 	disableAutoSolve bool
 	httpClient       *http.Client
@@ -197,6 +198,7 @@ func (r *Resolver) SetUserAgent(ua string) {
 		return
 	}
 	r.mu.Lock()
+	r.envUserAgent = trimmed
 	r.userAgent = trimmed
 	r.mu.Unlock()
 }
@@ -271,7 +273,7 @@ func (r *Resolver) GetCookieDetails() CookieStatus {
 func (r *Resolver) ClearPremiumCookies() {
 	r.mu.Lock()
 	r.premiumCookies = ""
-	r.userAgent = ""
+	r.userAgent = r.envUserAgent
 	r.cookieGen++
 	r.cookieHealth = CookieHealthUnconfigured
 	r.lastCheckedAt = nil
