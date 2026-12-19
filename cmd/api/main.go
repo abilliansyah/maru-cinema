@@ -139,15 +139,22 @@ func run() error {
 		idlixResolver.SetUserAgent(cfg.IDLIXUserAgent)
 		slog.Info("IDLIX user-agent configured from env")
 	}
-	if cfg.IDLIXProxyURL != "" {
-	proxyClient, err := idlix.NewProxiedHTTPClient(cfg.IDLIXProxyURL)
-	if err != nil {
-		slog.Error("invalid IDLIX_PROXY_URL", "error", err)
-	} else {
-		idlixResolver.SetHTTPClient(proxyClient)
-		catalogSyncer.SetHTTPClient(proxyClient)
-		slog.Info("IDLIX proxy configured")
+	if curlClient, err := idlix.NewCurlHTTPClient(cfg.IDLIXProxyURL); err == nil {
+		idlixResolver.SetHTTPClient(curlClient)
+		catalogSyncer.SetHTTPClient(curlClient)
+		slog.Info("IDLIX curl HTTP client configured", "proxy_enabled", cfg.IDLIXProxyURL != "")
+	} else if cfg.IDLIXProxyURL != "" {
+		slog.Warn("IDLIX curl client unavailable, falling back to Go net/http proxy client", "error", err)
+		proxyClient, pErr := idlix.NewProxiedHTTPClient(cfg.IDLIXProxyURL)
+		if pErr != nil {
+			slog.Error("invalid IDLIX_PROXY_URL", "error", pErr)
+		} else {
+			idlixResolver.SetHTTPClient(proxyClient)
+			catalogSyncer.SetHTTPClient(proxyClient)
+			slog.Info("IDLIX proxy configured")
 		}
+	} else {
+		slog.Warn("IDLIX curl client unavailable, using default Go net/http client", "error", err)
 	}
 	// 7. Wire routes
 	handlerHTTP := router.New(router.Deps{

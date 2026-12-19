@@ -17,7 +17,7 @@ RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o /app/maru-api ./cmd/ap
 # Final minimal production stage
 FROM alpine:3.20
 
-RUN apk --no-cache add ca-certificates tzdata && \
+RUN apk --no-cache add ca-certificates tzdata curl && \
     addgroup -S maru && adduser -S maru -G maru
 
 WORKDIR /home/maru
